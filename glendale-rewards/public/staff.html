@@ -1,8 +1,10 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0b1f3a"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/styles.css"><title>Rewards Register | Glendale Car Wash</title></head><body>
-<header class="site-header"><div class="inner"><a class="brand" href="/staff"><img src="/img/logo.svg" alt=""><span class="name">Glendale Car Wash<small>Rewards Register</small></span></a><nav><span class="small" id="who"></span><a href="/admin" id="adminLink" class="hidden">Admin</a><a href="#" data-logout>Sign out</a></nav></div></header>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0b1f3a"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/styles.css"><title>Rewards Register | Glendale Classic Car Wash</title></head><body>
+<header class="site-header"><div class="inner"><a class="brand" href="/staff"><img src="/img/logo.svg" alt=""><span class="name">Glendale Classic Car Wash<small>Rewards Register</small></span></a><nav><span class="small" id="who"></span><a href="/admin" id="adminLink" class="hidden">Admin</a><a href="#" data-logout>Sign out</a></nav></div></header>
 <div class="stripe"></div>
-<main class="container"><div class="staff-layout">
+<main class="container">
+<div class="loc-bar" id="locBar"><b>📍 This register is at:</b><select id="locSelect" aria-label="Location"></select><span class="small" id="locHint">Choose your location before scanning.</span></div>
+<div class="staff-layout">
   <div class="stack">
     <div class="card">
       <div class="row between"><h2>Scan customer code</h2><button class="btn btn-ghost btn-sm" id="camToggle">Start camera</button></div>
@@ -33,7 +35,7 @@
     <div class="card customer-panel hidden" id="panel"></div>
     <div class="card"><div class="row between"><h2>My recent transactions</h2><button class="btn btn-ghost btn-sm" id="refreshRecent">Refresh</button></div>
       <p class="hint">Made a mistake? You can undo your own transaction within <span id="selfVoid">10</span> minutes. After that, ask a manager.</p>
-      <div class="table-wrap"><table><thead><tr><th>Time</th><th>Customer</th><th>Item</th><th>Points</th><th></th></tr></thead><tbody id="recent"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Time</th><th>Location</th><th>Customer</th><th>Item</th><th>Points</th><th></th></tr></thead><tbody id="recent"></tbody></table></div>
     </div>
   </div>
 </div></main>

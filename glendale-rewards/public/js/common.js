@@ -103,5 +103,26 @@
     if (el) { e.preventDefault(); logout(); }
   });
 
-  window.GCW = { esc, html, raw, api, toast, modal, fmt, TX_LABEL, REWARD_ICON, logout };
+  // Digital version of the paper punch card. card = stampCard from the API.
+  function punchCard(card) {
+    if (!card) return raw('');
+    const left = Math.ceil(card.boxes / 2);
+    const box = (i) => {
+      const n = i + 1;
+      if (n === card.boxes) return html`<div class="box free ${raw(card.freeReady ? 'ready' : '')}"><span class="n">${n}</span>${card.freeReady ? 'FREE ✓' : 'FREE'}</div>`;
+      const stamped = n <= card.filled;
+      const half = !stamped && n === card.filled + 1 && card.partial > 0;
+      return html`<div class="box ${raw(stamped ? 'stamped' : half ? 'half' : '')}" ${raw(half ? `data-p="${Math.round(card.partial * 100)}"` : '')}><span class="n">${n}</span></div>`;
+    };
+    const boxes = Array.from({ length: card.boxes }, (_, i) => box(i));
+    const label = 'for ' + card.rewardName.replace(/^Free\s+/i, '');
+    return html`<div class="punch-card" aria-label="${card.filled} of ${card.boxes - 1} stamps">
+      <div class="col-a">${boxes.slice(0, left)}</div><div class="band">${label}</div><div class="col-b">${boxes.slice(left)}</div></div>`;
+  }
+  // Apply partial-stamp widths after insertion (CSP blocks inline style attributes).
+  function applyPartials(root) {
+    root.querySelectorAll('.box.half[data-p]').forEach((el) => el.style.setProperty('--p', el.dataset.p + '%'));
+  }
+
+  window.GCW = { punchCard, applyPartials, esc, html, raw, api, toast, modal, fmt, TX_LABEL, REWARD_ICON, logout };
 })();

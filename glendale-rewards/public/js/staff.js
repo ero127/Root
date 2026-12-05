@@ -87,7 +87,22 @@
       $('searchResults').innerHTML = ''; $('searchInput').value = '';
     } catch (e) { toast(e.message, 'error'); }
   }
-  const target = () => (current.code ? { code: current.code } : { customerId: current.customerId });
+  const target = () => ({ ...(current.code ? { code: current.code } : { customerId: current.customerId }), locationId: locationId() || undefined });
+
+  // ---------- location (remembered on this device) ----------
+  const LOC_KEY = 'gcw_location';
+  const locationId = () => Number(localStorage.getItem(LOC_KEY)) || null;
+  function renderLocations() {
+    const locs = ctx.locations;
+    if (locs.length === 1) localStorage.setItem(LOC_KEY, locs[0].id);
+    if (!locs.some((l) => l.id === locationId())) localStorage.removeItem(LOC_KEY);
+    const sel = $('locSelect');
+    sel.innerHTML = String(html`${locationId() ? '' : html`<option value="">Choose location…</option>`}${locs.map((l) => html`<option value="${l.id}">${l.name} · ${l.address}</option>`)}`);
+    if (locationId()) sel.value = String(locationId());
+    $('locBar').classList.toggle('set', !!locationId());
+    $('locHint').textContent = locationId() ? 'Saved on this device.' : 'Choose your location before scanning.';
+  }
+  $('locSelect').onchange = () => { if ($('locSelect').value) localStorage.setItem(LOC_KEY, $('locSelect').value); renderLocations(); };
 
   function render(success) {
     if (!current) { $('panel').classList.add('hidden'); $('idle').classList.remove('hidden'); return; }
@@ -123,6 +138,7 @@
     const redeemBtn = e.target.closest('[data-redeem]');
     if (!earnBtn && !redeemBtn) return;
     if (busy) return;
+    if (!locationId()) { toast('Choose this register\'s location first (top of the page).', 'error'); $('locSelect').focus(); return; }
     if (redeemBtn) {
       const r = current.view.rewards.find((x) => x.id === Number(redeemBtn.dataset.redeem));
       const ok = await modal({ title: 'Redeem reward?', body: `Use ${r.pointsCost} points from ${current.view.customer.name} for "${r.name}"?`, submitLabel: 'Redeem' });
@@ -169,10 +185,10 @@
     const canVoidAny = ctx.user.role !== 'cashier';
     $('recent').innerHTML = transactions.length ? String(html`${transactions.map((t) => {
       const undoable = !t.voided && (canVoidAny || Date.now() - t.createdAt < selfVoidMinutes * 60000);
-      return html`<tr class="${raw(t.voided ? 'voided' : '')}"><td class="nowrap">${fmt.dateTime(t.createdAt)}</td><td>${t.customerName}</td><td>${t.description}</td>
+      return html`<tr class="${raw(t.voided ? 'voided' : '')}"><td class="nowrap">${fmt.dateTime(t.createdAt)}</td><td>${t.locationName || ''}</td><td>${t.customerName}</td><td>${t.description}</td>
         <td class="${raw(t.points >= 0 ? 'pts-pos' : 'pts-neg')}">${fmt.pts(t.points)}</td>
         <td>${t.voided ? html`<span class="badge">Undone</span>` : undoable ? html`<button class="btn btn-ghost btn-sm" data-void="${t.id}">Undo</button>` : ''}</td></tr>`;
-    })}`) : '<tr><td colspan="5" class="muted">Nothing yet this shift.</td></tr>';
+    })}`) : '<tr><td colspan="6" class="muted">Nothing yet this shift.</td></tr>';
   }
   $('refreshRecent').onclick = () => loadRecent().catch((e) => toast(e.message, 'error'));
   $('recent').addEventListener('click', (e) => {
@@ -191,6 +207,7 @@
     $('who').textContent = ctx.user.name + ' · ' + ctx.user.role;
     if (ctx.user.role !== 'cashier') $('adminLink').classList.remove('hidden');
     if (ctx.canManualLookup) $('manualCard').classList.remove('hidden');
+    renderLocations();
     loadRecent();
     $('codeInput').focus();
   })().catch((e) => toast(e.message, 'error'));

@@ -60,6 +60,15 @@ CREATE TABLE IF NOT EXISTS rewards (
   sort_order  INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS locations (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT    NOT NULL,
+  address     TEXT    NOT NULL DEFAULT '',
+  phone       TEXT    NOT NULL DEFAULT '',
+  active      INTEGER NOT NULL DEFAULT 1,
+  sort_order  INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS transactions (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   customer_id  INTEGER NOT NULL REFERENCES users(id),
@@ -68,6 +77,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   points       INTEGER NOT NULL,
   service_id   INTEGER REFERENCES services(id),
   reward_id    INTEGER REFERENCES rewards(id),
+  location_id  INTEGER REFERENCES locations(id),
   description  TEXT    NOT NULL DEFAULT '',
   amount_cents INTEGER,
   method       TEXT    NOT NULL DEFAULT 'system' CHECK (method IN ('qr','manual','system')),
@@ -105,12 +115,12 @@ CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
 `;
 
 const DEFAULT_SETTINGS = {
-  business_name: 'Glendale Car Wash',
-  business_phone: '',
-  business_address: 'Glendale, CA',
+  business_name: 'Glendale Classic Car Wash',
   business_website: 'https://www.glendalecarwash.com',
-  program_name: 'Glendale Clean Rewards',
-  signup_bonus: '25',
+  program_name: 'Classic Rewards',
+  signup_bonus: '10',
+  // Points that make one stamp on the digital punch card. A regular wash earns one stamp.
+  stamp_points: '10',
   // Fraud controls
   earn_cooldown_minutes: '30',
   max_earns_per_day: '2',
@@ -121,21 +131,24 @@ const DEFAULT_SETTINGS = {
   points_expire: 'never',
 };
 
+const DEFAULT_LOCATIONS = [
+  ['Colorado St', '725 E. Colorado St., Glendale, CA 91205', '818-334-3400', 1],
+  ['San Fernando Rd', '5720 San Fernando Rd., Glendale, CA 91202', '818-247-3537', 2],
+];
+
+// Mirrors the paper card: a regular wash is one stamp (10 points), and 9 stamps
+// earn the 10th regular wash free (90 points). Bigger washes fill the card faster.
+// Prices are left at 0 (hidden) until the owner enters them in Admin.
 const DEFAULT_SERVICES = [
-  ['Express Wash', 'Exterior wash and spot-free rinse', 1200, 10, 1],
-  ['Deluxe Wash', 'Express plus undercarriage, triple foam and tire shine', 1800, 15, 2],
-  ['Ultimate Wash', 'Deluxe plus hot wax, wheel cleaner and Rain-X', 2400, 20, 3],
-  ['Full Service Wash', 'Ultimate exterior plus interior vacuum and windows', 3500, 30, 4],
-  ['Interior Detail', 'Deep interior clean and shampoo', 9900, 60, 5],
+  ['Regular Wash', 'Our basic exterior car wash', 0, 10, 1],
+  ['Deluxe Wash', 'Regular wash plus extras', 0, 15, 2],
+  ['Premium Wash', 'Our top exterior package', 0, 20, 3],
+  ['Full Service Wash', 'Exterior wash plus interior clean', 0, 25, 4],
 ];
 
 const DEFAULT_REWARDS = [
-  ['$5 Off Any Wash', 'Five dollars off any wash package', 'discount', 50, 1],
-  ['Free Tire Shine Upgrade', 'Add tire shine to any wash', 'service', 40, 2],
-  ['Free Express Wash', 'One Express Wash on us', 'free_wash', 100, 3],
-  ['Free Deluxe Wash', 'One Deluxe Wash on us', 'free_wash', 150, 4],
-  ['Free Ultimate Wash', 'One Ultimate Wash on us', 'free_wash', 200, 5],
-  ['20% Off Interior Detail', 'Twenty percent off a full interior detail', 'discount', 250, 6],
+  ['Free Regular Wash', 'Your 10th regular wash is on us', 'free_wash', 90, 1],
+  ['Free Deluxe Wash', 'Trade up: a Deluxe Wash on us', 'free_wash', 135, 2],
 ];
 
 function now() { return Date.now(); }
@@ -146,9 +159,18 @@ function open(file) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
 
+  // Upgrades for databases created before locations existed.
+  const txCols = db.prepare('PRAGMA table_info(transactions)').all().map((c) => c.name);
+  if (!txCols.includes('location_id')) db.exec('ALTER TABLE transactions ADD COLUMN location_id INTEGER REFERENCES locations(id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tx_location ON transactions(location_id)');
+
   const insSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, v);
 
+  if (db.prepare('SELECT COUNT(*) n FROM locations').get().n === 0) {
+    const l = db.prepare('INSERT INTO locations (name, address, phone, sort_order) VALUES (?,?,?,?)');
+    for (const row of DEFAULT_LOCATIONS) l.run(...row);
+  }
   if (db.prepare('SELECT COUNT(*) n FROM services').get().n === 0) {
     const s = db.prepare('INSERT INTO services (name, description, price_cents, points, sort_order) VALUES (?,?,?,?,?)');
     for (const row of DEFAULT_SERVICES) s.run(...row);

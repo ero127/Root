@@ -54,7 +54,7 @@ test('customer signup gives welcome bonus and a member number', async () => {
   cust = client();
   const r = await cust('POST', '/api/auth/signup', { firstName: 'Ana', lastName: 'H', email: 'ana@t.test', phone: '(818) 555-1234', password: 'secret123', agree: true });
   assert.equal(r.status, 201);
-  assert.equal(r.body.user.points, 25);
+  assert.equal(r.body.user.points, 10);
   assert.match(r.body.user.memberNumber, /^\d{10}$/);
   const dup = await client()('POST', '/api/auth/signup', { firstName: 'X', lastName: 'Y', email: 'ANA@t.test', phone: '8185559999', password: 'secret123', agree: true });
   assert.equal(dup.status, 409);
@@ -81,14 +81,16 @@ test('cashier scans QR, earns points; code is single-use; cooldown applies', asy
   const token = sec.createQrToken(SECRET, { memberNumber: qr.memberNumber, qrVersion: 1 }).token;
   const scan = await cashier('POST', '/api/staff/scan', { code: token });
   assert.equal(scan.status, 200);
-  assert.equal(scan.body.customer.points, 25);
-  const earn = await cashier('POST', '/api/staff/earn', { code: token, serviceId: 2 });
+  assert.equal(scan.body.customer.points, 10);
+  const noLoc = await cashier('POST', '/api/staff/earn', { code: token, serviceId: 2 });
+  assert.equal(noLoc.status, 400, 'two locations: register must say where it is');
+  const earn = await cashier('POST', '/api/staff/earn', { code: token, serviceId: 2, locationId: 1 });
   assert.equal(earn.status, 200, JSON.stringify(earn.body));
-  assert.equal(earn.body.customer.points, 40);
-  const replay = await cashier('POST', '/api/staff/earn', { code: token, serviceId: 2 });
+  assert.equal(earn.body.customer.points, 25);
+  const replay = await cashier('POST', '/api/staff/earn', { code: token, serviceId: 2, locationId: 1 });
   assert.equal(replay.status, 409);
   const fresh = sec.createQrToken(SECRET, { memberNumber: qr.memberNumber, qrVersion: 1 }).token;
-  const again = await cashier('POST', '/api/staff/earn', { code: fresh, serviceId: 2 });
+  const again = await cashier('POST', '/api/staff/earn', { code: fresh, serviceId: 2, locationId: 2 });
   assert.equal(again.status, 429);
 });
 
@@ -115,26 +117,27 @@ test('cashiers cannot look up manually; managers can, and manager adjust is capp
   assert.equal(s.body.results.length, 1);
   const id = s.body.results[0].id;
   assert.equal((await manager('POST', `/api/admin/customers/${id}/adjust`, { points: 1000, reason: 'x' })).status, 403);
-  const leg = await manager('POST', `/api/admin/customers/${id}/adjust`, { points: 70, reason: 'Paper card #12', kind: 'legacy' });
+  const leg = await manager('POST', `/api/admin/customers/${id}/adjust`, { stamps: 7, reason: 'Paper card, first stamp Sept 20', kind: 'legacy' });
   assert.equal(leg.status, 200);
-  assert.equal(leg.body.customer.points, 110);
+  assert.equal(leg.body.customer.points, 95);
   assert.equal((await manager('POST', `/api/admin/customers/${id}/adjust`, { points: -500, reason: 'x' })).status, 400);
 });
 
 test('redeem with reward chosen in app; balance cannot go negative', async () => {
   const { body: me } = await cust('GET', '/api/auth/me');
-  const rewards = db.prepare('SELECT * FROM rewards WHERE points_cost = 100').get();
+  const rewards = db.prepare('SELECT * FROM rewards WHERE points_cost = 90').get();
   const qr = await cust('GET', '/api/me/qr?reward=' + rewards.id);
   assert.equal(qr.status, 200);
   assert.equal(qr.body.reward.name, rewards.name);
   const token = sec.createQrToken(SECRET, { memberNumber: me.user.memberNumber, qrVersion: 1, rewardId: rewards.id }).token;
   const scan = await cashier('POST', '/api/staff/scan', { code: token });
   assert.equal(scan.body.requestedReward.id, rewards.id);
-  const red = await cashier('POST', '/api/staff/redeem', { code: token, rewardId: rewards.id });
+  const red = await cashier('POST', '/api/staff/redeem', { code: token, rewardId: rewards.id, locationId: 2 });
   assert.equal(red.status, 200, JSON.stringify(red.body));
-  assert.equal(red.body.customer.points, 10);
+  assert.equal(red.body.customer.points, 5);
+  assert.equal(db.prepare('SELECT location_id FROM transactions WHERE id = ?').get(red.body.txId).location_id, 2);
   const t2 = sec.createQrToken(SECRET, { memberNumber: me.user.memberNumber, qrVersion: 1 }).token;
-  assert.equal((await cashier('POST', '/api/staff/redeem', { code: t2, rewardId: rewards.id })).status, 400);
+  assert.equal((await cashier('POST', '/api/staff/redeem', { code: t2, rewardId: rewards.id, locationId: 1 })).status, 400);
 });
 
 test('employees cannot earn on their own account (matching phone)', async () => {
@@ -143,7 +146,7 @@ test('employees cannot earn on their own account (matching phone)', async () => 
   const { body } = await c('GET', '/api/auth/me');
   const self = await login('cashier@t.test');
   const token = sec.createQrToken(SECRET, { memberNumber: body.user.memberNumber, qrVersion: 1 }).token;
-  const r = await self('POST', '/api/staff/earn', { code: token, serviceId: 1 });
+  const r = await self('POST', '/api/staff/earn', { code: token, serviceId: 1, locationId: 1 });
   assert.equal(r.status, 403);
 });
 
@@ -152,7 +155,7 @@ test('voiding reverses points; cashier can only void own recent tx', async () =>
   const tx = list.transactions[0];
   const other = await login('cashier@t.test');
   assert.equal((await other('POST', `/api/staff/transactions/${tx.id}/void`, { reason: 'test' })).status, 403);
-  // customer balance is 10, the earn was 15 -> cannot void (points already spent)
+  // customer balance is 5, the earn was 15 -> cannot void (points already spent)
   assert.equal((await manager('POST', `/api/admin/transactions/${tx.id}/void`, { reason: 'test' })).status, 409);
 });
 
@@ -198,4 +201,14 @@ test('CSV export neutralises formula injection', async () => {
   const r = await owner('GET', '/api/admin/transactions.csv');
   assert.equal(r.status, 200);
   assert.ok(!/,=HYPERLINK/.test(r.body));
+});
+
+test('punch card mirrors the paper card: 9 stamps then the 10th wash free', async () => {
+  const { body } = await cust('GET', '/api/me/dashboard');
+  assert.equal(body.stampCard.boxes, 10);
+  assert.equal(body.stampCard.rewardName, 'Free Regular Wash');
+  assert.equal(body.stampCard.filled, Math.floor(body.user.points / 10));
+  const p = await client()('GET', '/api/public/program');
+  assert.equal(p.body.locations.length, 2);
+  assert.match(p.body.locations[0].address, /725 E\. Colorado/);
 });

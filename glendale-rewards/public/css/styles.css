@@ -1,13 +1,17 @@
 /* Glendale Car Wash Rewards
    Brand colors live here. To match the live website exactly, change these values only. */
 :root {
-  --brand-navy: #0b1f3a;
-  --brand-navy-2: #12305a;
-  --brand-blue: #1268d6;
-  --brand-blue-dark: #0d51a8;
-  --brand-aqua: #2bb8e8;
-  --brand-sun: #ffc533;
-  --brand-red: #e23b3b;
+  /* Taken from the Glendale Classic Car Wash card: classic red car, sky-blue water, yellow swoosh,
+     and the slate blue band of the punch card. */
+  --brand-navy: #10284a;
+  --brand-navy-2: #1a3a66;
+  --brand-blue: #2f6fc0;
+  --brand-blue-dark: #24589c;
+  --brand-aqua: #5db3ea;
+  --brand-sun: #f5c400;
+  --brand-red: #d7262e;
+  --brand-red-dark: #b51d24;
+  --card-band: #4a63a8;
 
   --bg: #f3f7fc;
   --surface: #ffffff;
@@ -51,7 +55,7 @@ p { margin: 0 0 1em; }
 .site-header nav { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .site-header nav a { color: #dbe8ff; text-decoration: none; font-weight: 600; font-size: .95rem; padding: 6px 10px; border-radius: 8px; }
 .site-header nav a:hover { background: rgba(255, 255, 255, .08); color: #fff; }
-.stripe { height: 4px; background: linear-gradient(90deg, var(--brand-blue), var(--brand-aqua), var(--brand-sun)); }
+.stripe { height: 5px; background: linear-gradient(90deg, var(--brand-red) 0 33%, var(--brand-sun) 33% 66%, var(--brand-aqua) 66%); }
 
 /* ---------- layout ---------- */
 .container { max-width: 1180px; margin: 0 auto; padding: 22px 18px; }
@@ -287,3 +291,33 @@ code.big-code { font-size: 1.5rem; font-weight: 800; letter-spacing: 1px; backgr
   .brand .name { font-size: .92rem; }
   .brand img { width: 32px; height: 32px; }
 }
+
+.btn-red { background: var(--brand-red); color: #fff; }
+.btn-red:hover { background: var(--brand-red-dark); }
+.hero h1 span { color: var(--brand-sun); }
+.brand .name small { color: var(--brand-sun); }
+
+/* ---------- digital punch card (mirrors the paper card) ---------- */
+.punch-card { background: #fff; border-radius: 16px; box-shadow: var(--shadow); padding: 14px; display: grid; grid-template-columns: 1fr 34px 1fr; gap: 0 10px; color: var(--text); }
+.punch-card .band { grid-column: 2; grid-row: 1 / span 5; background: var(--card-band); color: #fff; border-radius: 6px; writing-mode: vertical-rl; transform: rotate(180deg);
+  display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: .8rem; letter-spacing: .5px; white-space: nowrap; }
+.punch-card .box { border: 1.5px solid #8d99b3; border-radius: 4px; height: 38px; margin: 3px 0; position: relative; display: flex; align-items: center; padding-left: 20px; font-size: .78rem; color: var(--muted); }
+.punch-card .box .n { position: absolute; left: 5px; top: 2px; font-size: .68rem; font-weight: 700; color: #59647a; }
+.punch-card .box.stamped { background: #eaf4fd; border-color: var(--brand-blue); }
+.punch-card .box.stamped::after { content: ""; position: absolute; right: 8px; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ff6b6b, var(--brand-red) 60%, var(--brand-red-dark)); box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+.punch-card .box.half::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; background: rgba(47, 111, 192, .14); width: var(--p, 0%); }
+.punch-card .box.free { justify-content: center; padding-left: 0; font-weight: 900; font-size: 1.15rem; color: var(--card-band); letter-spacing: 1px; }
+.punch-card .box.free.ready { background: var(--brand-sun); color: var(--brand-navy); border-color: #d9ad00; animation: pop .3s ease-out; }
+.punch-card .col-a { grid-column: 1; grid-row: 1 / span 5; }
+.punch-card .col-b { grid-column: 3; grid-row: 1 / span 5; }
+.punch-wrap { margin-top: 14px; }
+.punch-wrap .caption { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 8px; }
+.punch-wrap .caption b { font-size: 1rem; }
+.loc-list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.loc { display: flex; gap: 12px; align-items: flex-start; }
+.loc .pin { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--brand-red); color: #fff; display: grid; place-items: center; font-size: 1.1rem; }
+.loc-bar { display: flex; gap: 10px; align-items: center; background: var(--warn-bg); border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.loc-bar select { width: auto; flex: 1 1 200px; min-height: 40px; padding: 7px 10px; }
+.loc-bar.set { background: #eaf4fd; }
+.badge { white-space: nowrap; }

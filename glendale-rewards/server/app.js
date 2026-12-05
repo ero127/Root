@@ -105,6 +105,33 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
 
   // ---------- shared domain logic ----------
   const activeRewards = () => db.prepare('SELECT * FROM rewards WHERE active = 1 ORDER BY points_cost, sort_order').all();
+  const activeLocations = () => db.prepare('SELECT * FROM locations WHERE active = 1 ORDER BY sort_order, id').all();
+  const locationView = (l) => ({ id: l.id, name: l.name, address: l.address, phone: l.phone });
+  // Every staff transaction records which location it happened at.
+  function pickLocation(v) {
+    const locs = activeLocations();
+    if (v == null || v === '') {
+      if (locs.length === 1) return locs[0].id;
+      fail(400, 'Choose which location you are working at (top of the register).');
+    }
+    const id = int(v, { min: 1, label: 'Location' });
+    if (!locs.some((l) => l.id === id)) fail(400, 'That location is not active. Choose your location again.');
+    return id;
+  }
+  // The digital punch card: one stamp per stamp_points, the cheapest free wash is the last box.
+  function stampCard(balance) {
+    const per = Math.max(1, db.settingInt('stamp_points') || 10);
+    const free = db.prepare("SELECT * FROM rewards WHERE active = 1 AND kind = 'free_wash' ORDER BY points_cost LIMIT 1").get();
+    if (!free) return null;
+    const paid = Math.max(1, Math.min(19, Math.round(free.points_cost / per)));
+    const ready = Math.floor(balance / free.points_cost);
+    const leftover = balance - ready * free.points_cost;
+    return {
+      stampPoints: per, boxes: paid + 1, filled: ready ? paid : Math.min(paid, Math.floor(leftover / per)),
+      partial: ready ? 0 : (leftover % per) / per, freeReady: ready,
+      rewardId: free.id, rewardName: free.name, rewardCost: free.points_cost,
+    };
+  }
   const activeServices = () => db.prepare('SELECT * FROM services WHERE active = 1 ORDER BY sort_order, price_cents').all();
 
   function publicUser(u) {
@@ -141,11 +168,13 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       voided: !!t.voided_at, voidedAt: t.voided_at, voidReason: t.void_reason,
       customerId: t.customer_id, customerName: t.customer_name, memberNumber: t.member_number,
       employeeId: t.employee_id, employeeName: t.employee_name,
+      locationId: t.location_id, locationName: t.location_name,
     };
   }
   const TX_SELECT = `SELECT t.*, (c.first_name || ' ' || c.last_name) customer_name, c.member_number,
-      (e.first_name || ' ' || e.last_name) employee_name
-    FROM transactions t JOIN users c ON c.id = t.customer_id LEFT JOIN users e ON e.id = t.employee_id`;
+      (e.first_name || ' ' || e.last_name) employee_name, l.name location_name
+    FROM transactions t JOIN users c ON c.id = t.customer_id LEFT JOIN users e ON e.id = t.employee_id
+    LEFT JOIN locations l ON l.id = t.location_id`;
 
   function loadCustomer(id) {
     const c = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'customer'").get(id);
@@ -297,9 +326,9 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
   api.get('/public/program', (req, res) => {
     const s = db.getSettings();
     res.json({
-      businessName: s.business_name, programName: s.program_name, phone: s.business_phone,
-      address: s.business_address, website: s.business_website, signupBonus: parseInt(s.signup_bonus, 10) || 0,
-      pointsExpire: false,
+      businessName: s.business_name, programName: s.program_name, website: s.business_website,
+      signupBonus: parseInt(s.signup_bonus, 10) || 0, pointsExpire: false,
+      locations: activeLocations().map(locationView), stampCard: stampCard(0),
       services: activeServices().map((x) => ({ name: x.name, points: x.points, priceCents: x.price_cents })),
       rewards: activeRewards().map((r) => ({ name: r.name, description: r.description, pointsCost: r.points_cost, kind: r.kind })),
     });
@@ -317,6 +346,8 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       stats: customerStats(u.id),
       rewards,
       nextReward: next && { ...next, progress: Math.min(1, u.points_balance / next.pointsCost), fromPoints: prevCost },
+      stampCard: stampCard(u.points_balance),
+      locations: activeLocations().map(locationView),
       services: activeServices().map((s) => ({ name: s.name, points: s.points, priceCents: s.price_cents })),
       recent: recent.map(({ employeeId, employeeName, ...rest }) => rest),
       program: { name: db.setting('program_name'), pointsExpire: false },
@@ -385,6 +416,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     res.json({
       user: publicUser(req.user),
       canManualLookup: req.user.role !== 'cashier' || db.setting('cashier_manual_entry') === '1',
+      locations: activeLocations().map(locationView),
       services: activeServices().map((s) => ({ id: s.id, name: s.name, priceCents: s.price_cents, points: s.points })),
     });
   });
@@ -416,6 +448,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
   staff.post('/earn', (req, res) => {
     const target = resolveTarget(req);
     const serviceId = int(req.body.serviceId, { min: 1, label: 'Wash package' });
+    const locationId = pickLocation(req.body.locationId);
     const result = db.tx(() => {
       const c = db.prepare('SELECT * FROM users WHERE id = ?').get(target.customer.id);
       guardSelfDealing(req.user, c);
@@ -428,8 +461,8 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       db.prepare('UPDATE users SET points_balance = points_balance + ?, lifetime_points = lifetime_points + ?, updated_at = ? WHERE id = ?')
         .run(svc.points, svc.points, t, c.id);
       const { lastInsertRowid } = db.prepare(`INSERT INTO transactions
-        (customer_id, employee_id, type, points, service_id, description, amount_cents, method, created_at)
-        VALUES (?,?,'earn',?,?,?,?,?,?)`).run(c.id, req.user.id, svc.points, svc.id, svc.name, svc.price_cents, target.method, t);
+        (customer_id, employee_id, type, points, service_id, location_id, description, amount_cents, method, created_at)
+        VALUES (?,?,'earn',?,?,?,?,?,?,?)`).run(c.id, req.user.id, svc.points, svc.id, locationId, svc.name, svc.price_cents || null, target.method, t);
       db.audit(req.user.id, 'points.earn', c.id, { txId: Number(lastInsertRowid), points: svc.points, method: target.method }, req.ip);
       return { txId: Number(lastInsertRowid), pointsAdded: svc.points, service: svc.name };
     });
@@ -442,6 +475,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     const target = resolveTarget(req, { manualMinRole: 'manager' });
     if (target.method === 'manual' && ROLE_RANK[req.user.role] < ROLE_RANK.manager) fail(403, 'Redeeming without a QR code needs a manager.');
     const rewardId = int(req.body.rewardId, { min: 1, label: 'Reward' });
+    const locationId = pickLocation(req.body.locationId);
     const result = db.tx(() => {
       const c = db.prepare('SELECT * FROM users WHERE id = ?').get(target.customer.id);
       guardSelfDealing(req.user, c);
@@ -452,8 +486,8 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       const t = now();
       db.prepare('UPDATE users SET points_balance = points_balance - ?, updated_at = ? WHERE id = ?').run(r.points_cost, t, c.id);
       const { lastInsertRowid } = db.prepare(`INSERT INTO transactions
-        (customer_id, employee_id, type, points, reward_id, description, method, created_at)
-        VALUES (?,?,'redeem',?,?,?,?,?)`).run(c.id, req.user.id, -r.points_cost, r.id, r.name, target.method, t);
+        (customer_id, employee_id, type, points, reward_id, location_id, description, method, created_at)
+        VALUES (?,?,'redeem',?,?,?,?,?,?)`).run(c.id, req.user.id, -r.points_cost, r.id, locationId, r.name, target.method, t);
       db.audit(req.user.id, 'points.redeem', c.id, { txId: Number(lastInsertRowid), rewardId: r.id, points: -r.points_cost, method: target.method }, req.ip);
       return { txId: Number(lastInsertRowid), pointsUsed: r.points_cost, reward: r.name };
     });
@@ -522,12 +556,16 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       AND created_at >= ? GROUP BY description ORDER BY n DESC LIMIT 5`).all(now() - 90 * day);
     const manual30 = q("SELECT COUNT(*) n FROM transactions WHERE method='manual' AND created_at >= ?", now() - 30 * day).n;
     const voids30 = q('SELECT COUNT(*) n FROM transactions WHERE voided_at >= ?', now() - 30 * day).n;
+    const byLocation = db.prepare(`SELECT l.id, l.name,
+        SUM(CASE WHEN t.type='earn' THEN 1 ELSE 0 END) washes, SUM(CASE WHEN t.type='redeem' THEN 1 ELSE 0 END) redemptions
+      FROM locations l LEFT JOIN transactions t ON t.location_id = l.id AND t.voided_at IS NULL AND t.created_at >= ?
+      GROUP BY l.id ORDER BY l.sort_order, l.id`).all(now() - 30 * day);
     res.json({
       members: members.n, newMembers30, outstandingPoints: members.pts,
       visitsToday: visits(t0), visits7: visits(now() - 7 * day), visits30: visits(now() - 30 * day),
       pointsIssued30: issued30, pointsRedeemed30: redeemed30.n, redemptions30: redeemed30.c,
       repeatRate90: repeat.total ? Math.round((repeat.repeaters / repeat.total) * 100) : 0,
-      daily, topRewards, manual30, voids30,
+      daily, topRewards, manual30, voids30, byLocation,
     });
   });
 
@@ -570,10 +608,13 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
 
   admin.post('/customers/:id/adjust', (req, res) => {
     const c0 = loadCustomer(int(req.params.id, { min: 1 }));
-    const points = int(req.body?.points, { min: -100000, max: 100000, label: 'Points' });
-    if (points === 0) fail(400, 'Enter a number of points other than zero.');
-    const reason = str(req.body?.reason, { max: 300, required: true, label: 'Reason' });
     const kind = req.body?.kind === 'legacy' ? 'legacy' : 'adjust';
+    // A paper card transfer is entered as stamps (punches); each is worth one stamp of points.
+    const stamps = kind === 'legacy' ? int(req.body?.stamps, { min: 1, max: 20, label: 'Stamps' }) : null;
+    const points = kind === 'legacy' ? stamps * (db.settingInt('stamp_points') || 10)
+      : int(req.body?.points, { min: -100000, max: 100000, label: 'Points' });
+    if (points === 0) fail(400, 'Enter a number of points other than zero.');
+    const reason = str(req.body?.reason, { max: 300, required: true, label: kind === 'legacy' ? 'Card details' : 'Reason' });
     const limit = db.settingInt('max_manual_adjust');
     if (req.user.role !== 'owner' && limit > 0 && Math.abs(points) > limit) fail(403, `Managers can adjust at most ${limit} points at a time. Ask the owner.`);
     db.tx(() => {
@@ -582,10 +623,10 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       const t = now();
       db.prepare('UPDATE users SET points_balance = points_balance + ?, lifetime_points = lifetime_points + ?, updated_at = ? WHERE id = ?')
         .run(points, points > 0 ? points : 0, t, c.id);
-      const desc = kind === 'legacy' ? 'Transferred from paper rewards card' : (points > 0 ? 'Points added by staff' : 'Points removed by staff');
+      const desc = kind === 'legacy' ? `Paper card transfer (${stamps} stamp${stamps === 1 ? '' : 's'})` : (points > 0 ? 'Points added by staff' : 'Points removed by staff');
       db.prepare(`INSERT INTO transactions (customer_id, employee_id, type, points, description, method, note, created_at)
         VALUES (?,?,?,?,?,'manual',?,?)`).run(c.id, req.user.id, kind, points, desc, reason, t);
-      db.audit(req.user.id, 'points.adjust', c.id, { points, reason, kind }, req.ip);
+      db.audit(req.user.id, 'points.adjust', c.id, { points, reason, kind, stamps }, req.ip);
     });
     res.json({ customer: publicUser(loadCustomer(c0.id)) });
   });
@@ -611,6 +652,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     const params = [];
     if (qs.type && ['earn', 'redeem', 'adjust', 'bonus', 'legacy'].includes(qs.type)) { where.push('t.type = ?'); params.push(qs.type); }
     if (qs.method && ['qr', 'manual', 'system'].includes(qs.method)) { where.push('t.method = ?'); params.push(qs.method); }
+    if (qs.location) { where.push('t.location_id = ?'); params.push(parseInt(qs.location, 10) || 0); }
     if (qs.employee) { where.push('t.employee_id = ?'); params.push(parseInt(qs.employee, 10) || 0); }
     if (qs.voided === '1') where.push('t.voided_at IS NOT NULL');
     if (qs.from) { const d = Date.parse(qs.from); if (d) { where.push('t.created_at >= ?'); params.push(d); } }
@@ -634,9 +676,9 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // block spreadsheet formula injection
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const header = ['id', 'date', 'type', 'points', 'description', 'amount', 'method', 'customer', 'member_number', 'employee', 'note', 'voided', 'void_reason'];
+    const header = ['id', 'date', 'location', 'type', 'points', 'description', 'amount', 'method', 'customer', 'member_number', 'employee', 'note', 'voided', 'void_reason'];
     const lines = [header.join(',')].concat(rows.map((t) => [
-      t.id, new Date(t.createdAt).toISOString(), t.type, t.points, t.description,
+      t.id, new Date(t.createdAt).toISOString(), t.locationName || '', t.type, t.points, t.description,
       t.amountCents != null ? (t.amountCents / 100).toFixed(2) : '', t.method, t.customerName, t.memberNumber,
       t.employeeName || '', t.note, t.voided ? 'yes' : '', t.voidReason || '',
     ].map(esc).join(',')));
@@ -728,6 +770,13 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     pointsCost: r.points_cost, priceCents: r.price_cents, sortOrder: r.sort_order,
     active: r.active,
   });
+  catalogRoutes('locations', 'locations', (b) => ({
+    name: str(b.name, { max: 80, required: true, label: 'Name' }),
+    address: str(b.address, { max: 200, label: 'Address' }),
+    phone: str(b.phone, { max: 30, label: 'Phone' }),
+    active: b.active === false || b.active === 0 ? 0 : 1,
+    sort_order: int(b.sortOrder ?? 0, { min: 0, max: 1000, label: 'Sort order' }),
+  }));
   catalogRoutes('rewards', 'rewards', (b) => ({
     name: str(b.name, { max: 80, required: true, label: 'Name' }),
     description: str(b.description, { max: 300, label: 'Description' }),
@@ -748,10 +797,9 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
   // Settings
   const SETTING_RULES = {
     business_name: (v) => str(v, { max: 80, required: true, label: 'Business name' }),
-    business_phone: (v) => str(v, { max: 30, label: 'Phone' }),
-    business_address: (v) => str(v, { max: 200, label: 'Address' }),
     business_website: (v) => { const s = str(v, { max: 200, label: 'Website' }); if (s && !/^https?:\/\//.test(s)) fail(400, 'Website must start with https://'); return s; },
     program_name: (v) => str(v, { max: 80, required: true, label: 'Program name' }),
+    stamp_points: (v) => String(int(v, { min: 1, max: 1000, label: 'Points per stamp' })),
     signup_bonus: (v) => String(int(v, { min: 0, max: 10000, label: 'Sign-up bonus' })),
     earn_cooldown_minutes: (v) => String(int(v, { min: 0, max: 1440, label: 'Cooldown' })),
     max_earns_per_day: (v) => String(int(v, { min: 0, max: 50, label: 'Max washes per day' })),

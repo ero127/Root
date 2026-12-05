@@ -1,6 +1,6 @@
-# Glendale Car Wash: Clean Rewards
+# Glendale Classic Car Wash: Classic Rewards
 
-A digital, QR-code rewards and loyalty program for Glendale Car Wash. It replaces the paper card. **Points never expire.**
+A digital, QR-code rewards and loyalty program for Glendale Classic Car Wash (725 E. Colorado St. and 5720 San Fernando Rd., Glendale). It replaces the paper punch card ("10th regular wash free, valid 12 months from first stamp") with a digital punch card on the customer's phone. Same reward, valid at both locations, and **points never expire**.
 
 | Who | Where | What they do |
 |---|---|---|
@@ -26,7 +26,7 @@ Try it with sample data (a cashier, a manager, 12 customers and 60 days of visit
 
 ```bash
 npm run seed-demo   # cashier@demo.test, manager@demo.test, ana@demo.test
-npm test            # 14 API tests: permissions, QR security, fraud limits, voids
+npm test            # 15 API tests: permissions, QR security, fraud limits, voids
 ```
 
 ### Settings (environment variables)
@@ -46,16 +46,18 @@ npm test            # 14 API tests: permissions, QR security, fraud limits, void
 1. Host it on any Node host with a persistent disk (Render, Railway, Fly.io, a small VPS), **with HTTPS**. Phone cameras only open on HTTPS pages.
 2. Point a subdomain at it, e.g. `rewards.glendalecarwash.com`, and add a "Rewards" link on the main website.
 3. Set `NODE_ENV=production`, `TRUST_PROXY=1`, and keep `DATA_DIR` on the persistent disk. Back it up daily.
-4. Sign in as owner → **Settings**: business phone and address. **Wash packages**: your real prices and points. **Rewards**: your real rewards. **Employees**: add each cashier with their own login.
+4. Sign in as owner → **Locations**: check addresses and phones. **Wash packages**: your real wash names, prices and points. **Rewards**: your real rewards. **Employees**: add each cashier with their own login.
 5. Print a counter sign with a QR code that links to `/signup`.
 
 ## How the rewards work
 
-* Each wash package earns points (defaults: Express 10, Deluxe 15, Ultimate 20, Full Service 30, Interior Detail 60). Defaults follow the familiar "buy 10, get 1 free": 100 points = a free Express Wash.
-* New members get a sign-up bonus (default 25).
-* Customers choose a reward in their app. The QR code then carries that request, so the cashier sees it highlighted and confirms with one tap.
-* **No expiration.** There is no year-end reset and no expiry job. The balance is kept until used.
-* **Moving paper cards over:** a manager opens the customer → **Transfer paper card**, enters the points and the card details. It is logged as a card transfer.
+* **It works like the paper card.** Customers see a digital punch card with 10 boxes and the same blue "for Regular wash" band. A regular wash earns one stamp (10 points). After 9 stamps, the 10th regular wash is free (90 points).
+* Bigger washes fill the card faster (defaults: Deluxe 15, Premium 20, Full Service 25 points). **Wash names, prices and points are placeholders: enter the real menu in Admin → Wash packages.** Prices stay hidden until you enter them.
+* Rewards default to Free Regular Wash (90) and Free Deluxe Wash (135). Add discounts or other services in Admin → Rewards.
+* New members get a small sign-up bonus (default 10 points, one stamp).
+* **Both locations:** one account works at either location. Each register picks its location once, every transaction records where it happened, and Admin reports by location.
+* **No expiration.** The paper card expired 12 months after the first stamp. Here there is no expiry at all.
+* **Paper cards move over by stamp count:** a manager opens the customer → **Transfer paper card**, enters how many stamps are punched and the card details, and keeps or marks the paper card so it can't be used again.
 
 ## Fraud prevention
 
@@ -70,11 +72,7 @@ npm test            # 14 API tests: permissions, QR security, fraud limits, void
 
 ## Branding
 
-The website glendalecarwash.com could not be reached from the environment this was built in, so the look uses a navy, bright blue and sunshine-yellow car-wash palette with a water-drop logo. To match the real brand:
-
-* Colors: change the variables at the top of `public/css/styles.css` (`--brand-navy`, `--brand-blue`, `--brand-aqua`, `--brand-sun`).
-* Logo: replace `public/img/logo.svg` (and `public/favicon.svg`).
-* Wording: business name, phone, address and program name are in **Admin → Settings**.
+Colors are taken from the Glendale Classic Car Wash card: classic red, sky blue, sunshine yellow, and the slate blue band from the punch card. They live at the top of `public/css/styles.css`. The logo at `public/img/logo.svg` (also `public/favicon.svg`) is a simple drawing in the style of the real logo (water arcs, red classic convertible, yellow swoosh). For the best result, replace it with the original logo file from the business. Locations and the program name are editable in Admin.
 
 ## Not included yet (good next steps)
 

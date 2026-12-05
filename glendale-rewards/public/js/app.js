@@ -1,6 +1,6 @@
 'use strict';
 (function () {
-  const { api, html, raw, toast, modal, fmt, TX_LABEL, REWARD_ICON } = window.GCW;
+  const { api, html, raw, toast, modal, fmt, TX_LABEL, REWARD_ICON, punchCard, applyPartials } = window.GCW;
   const $ = (id) => document.getElementById(id);
   let data = null;
   let historyPage = 1;
@@ -45,6 +45,18 @@
       $('progressBar').style.width = '100%';
       $('nextText').textContent = 'You can redeem every reward! 🎉';
     }
+    const sc = data.stampCard;
+    $('punchWrap').classList.toggle('hidden', !sc);
+    if (sc) {
+      $('punch').innerHTML = String(punchCard(sc));
+      applyPartials($('punch'));
+      $('stampCount').textContent = sc.freeReady ? 'Card complete!' : `${sc.filled} of ${sc.boxes - 1} stamps`;
+      const btn = $('freeReadyBtn');
+      btn.classList.toggle('hidden', !sc.freeReady);
+      btn.textContent = sc.freeReady > 1 ? `🎉 ${sc.freeReady} free washes ready · Redeem one` : `🎉 Your ${sc.rewardName} is ready · Redeem`;
+      btn.dataset.redeem = sc.rewardId;
+    }
+    $('locList').innerHTML = String(html`${(data.locations || []).map((l) => html`<div class="reward-item"><div class="icon">📍</div><div class="info"><b>${l.name}</b><span class="small muted">${l.address}</span></div>${l.phone ? html`<a class="btn btn-ghost btn-sm" href="tel:${l.phone.replace(/[^0-9+]/g, '')}">Call</a>` : ''}</div>`)}`);
     const ready = data.rewards.filter((r) => r.available);
     $('readyCard').classList.toggle('hidden', !ready.length);
     $('readyList').innerHTML = String(html`${ready.map(rewardRow)}`);
