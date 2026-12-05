@@ -1,6 +1,6 @@
 # Glendale Classic Car Wash: Classic Rewards
 
-A digital, QR-code rewards and loyalty program for Glendale Classic Car Wash (725 E. Colorado St. and 5720 San Fernando Rd., Glendale). It replaces the paper punch card ("10th regular wash free, valid 12 months from first stamp") with a digital punch card on the customer's phone. Same reward, valid at both locations, and **points never expire**.
+A digital, QR-code rewards and loyalty program for Glendale Classic Car Wash (725 E. Colorado St. and 5720 San Fernando Rd., Glendale). It replaces the paper punch card ("10th regular wash free", with unused stamps expiring every year) with a digital punch card on the customer's phone. Same reward, valid at both locations, and **points never expire**.
 
 | Who | Where | What they do |
 |---|---|---|
@@ -56,7 +56,7 @@ npm test            # 15 API tests: permissions, QR security, fraud limits, void
 * Rewards default to Free Regular Wash (90) and Free Deluxe Wash (135). Add discounts or other services in Admin → Rewards.
 * New members get a small sign-up bonus (default 10 points, one stamp).
 * **Both locations:** one account works at either location. Each register picks its location once, every transaction records where it happened, and Admin reports by location.
-* **No expiration.** The paper card expired 12 months after the first stamp. Here there is no expiry at all.
+* **No expiration.** Unused paper-card stamps expired every year. Here there is no expiry at all, even if a customer doesn't visit for a long time.
 * **Paper cards move over by stamp count:** a manager opens the customer → **Transfer paper card**, enters how many stamps are punched and the card details, and keeps or marks the paper card so it can't be used again.
 
 ## Fraud prevention
