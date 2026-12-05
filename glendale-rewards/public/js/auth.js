@@ -29,7 +29,7 @@
   const signup = document.getElementById('signupForm');
   if (signup) {
     api('/public/program').then((p) => {
-      if (p.signupBonus) document.getElementById('bonusLine').textContent = `Get ${p.signupBonus} bonus points when you sign up.`;
+      if (p.signupBonus) document.getElementById('bonusLine').textContent = `Get ${p.signupBonus} free stamp${p.signupBonus === 1 ? '' : 's'} when you sign up.`;
     }).catch(() => {});
     signup.addEventListener('submit', async (e) => {
       e.preventDefault();

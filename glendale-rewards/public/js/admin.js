@@ -56,9 +56,9 @@
         ${kpi('Members', fmt.num(s.members), `+${fmt.num(s.newMembers30)} in the last 30 days`)}
         ${kpi('Washes today', fmt.num(s.visitsToday), `${fmt.num(s.visits7)} this week · ${fmt.num(s.visits30)} in 30 days`)}
         ${kpi('Repeat customers', s.repeatRate90 + '%', 'Members with 2+ washes in 90 days')}
-        ${kpi('Rewards redeemed', fmt.num(s.redemptions30), `${fmt.num(s.pointsRedeemed30)} points in 30 days`)}
-        ${kpi('Points issued', fmt.num(s.pointsIssued30), 'Last 30 days')}
-        ${kpi('Outstanding points', fmt.num(s.outstandingPoints), 'Unredeemed balance (never expires)')}
+        ${kpi('Free washes redeemed', fmt.num(s.redemptions30), `${fmt.stamps(s.pointsRedeemed30)} used in 30 days`)}
+        ${kpi('Stamps given', fmt.num(s.pointsIssued30), 'Last 30 days')}
+        ${kpi('Unused stamps', fmt.num(s.outstandingPoints), 'On customer cards (never expire)')}
         ${kpi('Manual entries', fmt.num(s.manual30), 'Without QR scan, last 30 days')}
         ${kpi('Voided', fmt.num(s.voids30), 'Transactions undone, last 30 days')}
       </div>
@@ -78,10 +78,10 @@
   async function customers() {
     const { q, page, sort } = custState;
     const data = await api(`/admin/customers?q=${encodeURIComponent(q)}&page=${page}&sort=${sort}`);
-    set(html`<div class="row between"><h1>Customers</h1>${isOwner() || me.role === 'manager' ? html`<span class="small muted">Click a customer to view history, adjust points or transfer a paper card.</span>` : ''}</div>
+    set(html`<div class="row between"><h1>Customers</h1>${isOwner() || me.role === 'manager' ? html`<span class="small muted">Click a customer to view history, adjust stamps or transfer a paper card.</span>` : ''}</div>
       <div class="toolbar"><input id="cq" placeholder="Search name, email, phone or member #" value="${q}">
-        <select id="csort"><option value="recent">Newest</option><option value="points">Most points</option><option value="name">Name A–Z</option></select></div>
-      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Member #</th><th>Phone</th><th>Points</th><th>Washes</th><th>Last visit</th><th>Status</th></tr></thead>
+        <select id="csort"><option value="recent">Newest</option><option value="points">Most stamps</option><option value="name">Name A–Z</option></select></div>
+      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Member #</th><th>Phone</th><th>Stamps</th><th>Washes</th><th>Last visit</th><th>Status</th></tr></thead>
       <tbody>${data.customers.map((c) => html`<tr class="clickable" data-id="${c.id}"><td><b>${c.name}</b><div class="small muted">${c.email}</div></td>
         <td class="nowrap">${fmt.member(c.memberNumber)}</td><td class="nowrap">${fmt.phone(c.phone)}</td><td><b>${fmt.num(c.points)}</b></td><td>${c.visits}</td>
         <td class="nowrap">${fmt.ago(c.lastVisitAt)}</td><td>${c.active ? html`<span class="badge ok">Active</span>` : html`<span class="badge danger">Disabled</span>`}</td></tr>`)}
@@ -95,7 +95,7 @@
   }
 
   function txTable(txs, { showCustomer = true } = {}) {
-    return html`<div class="table-wrap"><table><thead><tr><th>Date</th><th>Location</th>${showCustomer ? html`<th>Customer</th>` : ''}<th>Type</th><th>Description</th><th>Points</th><th>Employee</th><th>Method</th><th></th></tr></thead>
+    return html`<div class="table-wrap"><table><thead><tr><th>Date</th><th>Location</th>${showCustomer ? html`<th>Customer</th>` : ''}<th>Type</th><th>Description</th><th>Stamps</th><th>Employee</th><th>Method</th><th></th></tr></thead>
       <tbody>${txs.map((t) => html`<tr class="${raw(t.voided ? 'voided' : '')}"><td class="nowrap">${fmt.dateTime(t.createdAt)}</td><td class="small">${t.locationName || ''}</td>
         ${showCustomer ? html`<td><a href="#customer/${t.customerId}">${t.customerName}</a></td>` : ''}
         <td><span class="badge">${TX_LABEL[t.type]}</span></td><td>${t.description}${t.note ? html`<div class="small muted">${t.note}</div>` : ''}${t.voided ? html`<div class="small muted">Voided: ${t.voidReason}</div>` : ''}</td>
@@ -111,7 +111,7 @@
     const b = e.target.closest('[data-void]'); if (!b) return;
     modal({
       title: 'Void transaction', danger: true, submitLabel: 'Void transaction',
-      body: 'This reverses the points on the customer\'s balance. The reason is saved in the audit log.',
+      body: 'This reverses the stamps on the customer\'s card. The reason is saved in the audit log.',
       fields: [{ name: 'reason', label: 'Reason', required: true }],
       onSubmit: (v) => api(`/admin/transactions/${b.dataset.void}/void`, { method: 'POST', body: v }),
     }).then((out) => { if (out) { toast('Transaction voided', 'ok'); voidAfter?.(); } });
@@ -125,12 +125,12 @@
           <dl class="kv"><dt>Member #</dt><dd>${fmt.member(c.memberNumber)}</dd><dt>Email</dt><dd>${c.email}</dd><dt>Phone</dt><dd>${fmt.phone(c.phone)}</dd>
           <dt>Joined</dt><dd>${fmt.date(c.createdAt)}</dd><dt>Last sign-in</dt><dd>${fmt.dateTime(c.lastLoginAt)}</dd><dt>Marketing</dt><dd>${c.marketingOptIn ? 'Opted in' : 'No'}</dd></dl></div>
         <div class="grid grid-3" id="cstats">
-          <div class="kpi"><div class="k">Balance</div><div class="v">${fmt.num(c.points)}</div></div>
+          <div class="kpi"><div class="k">Stamps</div><div class="v">${fmt.num(c.points)}</div></div>
           <div class="kpi"><div class="k">Washes</div><div class="v">${fmt.num(stats.totalVisits)}</div><div class="d">Last ${fmt.ago(stats.lastVisitAt)}</div></div>
-          <div class="kpi"><div class="k">Lifetime pts</div><div class="v">${fmt.num(c.lifetimePoints)}</div><div class="d">${stats.rewardsRedeemed} rewards used</div></div>
+          <div class="kpi"><div class="k">Free washes used</div><div class="v">${fmt.num(stats.rewardsRedeemed)}</div><div class="d">${fmt.stamps(c.lifetimePoints)} earned in total</div></div>
         </div></div>
         <div class="row" id="cactions">
-          <button class="btn btn-primary btn-sm" data-act="adjust">± Adjust points</button>
+          <button class="btn btn-primary btn-sm" data-act="adjust">± Adjust stamps</button>
           <button class="btn btn-sun btn-sm" data-act="legacy">📇 Transfer paper card</button>
           <button class="btn btn-ghost btn-sm" data-act="edit">Edit details</button>
           <button class="btn btn-ghost btn-sm" data-act="reset">Reset password</button>
@@ -143,11 +143,9 @@
     document.getElementById('cactions').addEventListener('click', async (e) => {
       const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
       if (act === 'legacy') {
-        const { settings: st } = await api('/admin/settings');
-        const per = Number(st.stamp_points) || 10;
         const out = await modal({
           title: 'Transfer a paper punch card',
-          body: html`<p class="muted">Count the stamps (punches) on the customer's paper card. Each one becomes ${per} points, the same as one regular wash. Then punch through or keep the paper card so it can't be used again.</p>`,
+          body: html`<p class="muted">Count the stamps (punches) on the customer's paper card. Each one becomes one stamp on their digital card. Then punch through or keep the paper card so it can't be used again.</p>`,
           submitLabel: 'Transfer stamps',
           fields: [
             { name: 'stamps', label: 'Number of stamps on the card (1–9)', type: 'number', required: true, attrs: 'min="1" max="20"' },
@@ -158,16 +156,16 @@
         if (out) { toast('Paper card stamps transferred', 'ok'); reload(); }
       } else if (act === 'adjust') {
         const out = await modal({
-          title: 'Adjust points',
-          body: 'Use a positive number to add points, negative to remove them.',
+          title: 'Adjust stamps',
+          body: 'Use a positive number to add stamps, negative to remove them.',
           submitLabel: 'Save adjustment',
           fields: [
-            { name: 'points', label: 'Points (+/−)', type: 'number', required: true },
+            { name: 'points', label: 'Stamps (+/−)', type: 'number', required: true },
             { name: 'reason', label: 'Reason', required: true },
           ],
           onSubmit: (v) => api(`/admin/customers/${id}/adjust`, { method: 'POST', body: { points: Number(v.points), reason: v.reason } }),
         });
-        if (out) { toast('Points updated', 'ok'); reload(); }
+        if (out) { toast('Stamps updated', 'ok'); reload(); }
       } else if (act === 'edit') {
         const out = await modal({
           title: 'Edit customer', fields: [
@@ -185,7 +183,7 @@
           onSubmit: () => api(`/admin/customers/${id}/revoke-qr`, { method: 'POST', body: {} }) });
         if (out) toast('QR codes revoked', 'ok');
       } else if (act === 'toggle') {
-        const out = await modal({ title: c.active ? 'Disable account?' : 'Enable account?', body: c.active ? 'The customer will be signed out and their codes will not scan. Points are kept.' : 'The customer will be able to sign in and earn again.', danger: c.active, submitLabel: c.active ? 'Disable' : 'Enable',
+        const out = await modal({ title: c.active ? 'Disable account?' : 'Enable account?', body: c.active ? 'The customer will be signed out and their codes will not scan. Stamps are kept.' : 'The customer will be able to sign in and earn again.', danger: c.active, submitLabel: c.active ? 'Disable' : 'Enable',
           onSubmit: () => api('/admin/customers/' + id, { method: 'PATCH', body: { active: !c.active } }) });
         if (out) reload();
       }
@@ -222,10 +220,10 @@
     const { items } = await api('/admin/' + kind);
     set(html`<div class="row between"><h1>${isRewards ? 'Rewards' : 'Wash packages'}</h1>${isOwner() ? html`<button class="btn btn-primary" data-new>+ Add ${isRewards ? 'reward' : 'package'}</button>` : ''}</div>
       ${ownerNote()}
-      <p class="muted">${isRewards ? 'What customers can redeem their points for. Turning a reward off hides it but keeps its history.' : 'What cashiers pick when adding points. The points value is what the customer earns for that wash.'}</p>
+      <p class="muted">${isRewards ? 'What customers can redeem their stamps for. Turning a reward off hides it but keeps its history.' : 'What cashiers pick when stamping a card. Every wash earns 1 stamp per visit; the package is recorded for your reports.'}</p>
       <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th>${isRewards ? html`<th>Type</th><th>Cost</th>` : html`<th>Price</th><th>Earns</th>`}<th>Order</th><th>Status</th><th></th></tr></thead>
       <tbody>${items.map((it) => html`<tr><td><b>${isRewards ? (REWARD_ICON[it.kind] || '') + ' ' : ''}${it.name}</b><div class="small muted">${it.description}</div></td>
-        ${isRewards ? html`<td><span class="badge">${it.kind.replace('_', ' ')}</span></td><td><b>${fmt.num(it.points_cost)}</b> pts</td>` : html`<td>${fmt.money(it.price_cents)}</td><td class="pts-pos">+${it.points} pts</td>`}
+        ${isRewards ? html`<td><span class="badge">${it.kind.replace('_', ' ')}</span></td><td><b>${fmt.stamps(it.points_cost)}</b></td>` : html`<td>${it.price_cents ? fmt.money(it.price_cents) : html`<span class="muted">not set</span>`}</td><td class="pts-pos">1 stamp</td>`}
         <td>${it.sort_order}</td><td>${it.active ? html`<span class="badge ok">Active</span>` : html`<span class="badge">Off</span>`}</td>
         <td>${isOwner() ? html`<button class="btn btn-ghost btn-sm" data-edit="${it.id}">Edit</button>` : ''}</td></tr>`)}</tbody></table></div></div>`);
     const form = (it = {}) => modal({
@@ -235,10 +233,9 @@
         { name: 'description', label: 'Description', value: it.description },
         ...(isRewards ? [
           { name: 'kind', label: 'Type', type: 'select', value: it.kind || 'free_wash', options: [{ value: 'free_wash', label: 'Free wash' }, { value: 'discount', label: 'Discount' }, { value: 'service', label: 'Service / upgrade' }, { value: 'other', label: 'Other' }] },
-          { name: 'pointsCost', label: 'Points needed', type: 'number', value: it.points_cost, required: true, attrs: 'min="1"' },
+          { name: 'pointsCost', label: 'Stamps needed', type: 'number', value: it.points_cost, required: true, attrs: 'min="1"' },
         ] : [
           { name: 'price', label: 'Price ($)', type: 'number', value: it.price_cents != null ? (it.price_cents / 100).toFixed(2) : '', attrs: 'min="0" step="0.01"' },
-          { name: 'points', label: 'Points earned', type: 'number', value: it.points, required: true, attrs: 'min="0"' },
         ]),
         { name: 'sortOrder', label: 'Display order', type: 'number', value: it.sort_order ?? 0 },
         { name: 'active', label: 'Active (visible to customers and cashiers)', type: 'checkbox', value: it.id ? !!it.active : true },
@@ -246,7 +243,7 @@
       onSubmit: (v) => {
         const body = { ...v, sortOrder: Number(v.sortOrder || 0) };
         if (isRewards) body.pointsCost = Number(v.pointsCost);
-        else { body.priceCents = Math.round(Number(v.price || 0) * 100); body.points = Number(v.points); delete body.price; }
+        else { body.priceCents = Math.round(Number(v.price || 0) * 100); delete body.price; }
         return api(`/admin/${kind}${it.id ? '/' + it.id : ''}`, { method: it.id ? 'PATCH' : 'POST', body });
       },
     }).then((out) => { if (out) { toast('Saved', 'ok'); catalog(kind); } });
@@ -288,7 +285,7 @@
     const { employees: list } = await api('/admin/employees');
     set(html`<div class="row between"><h1>Employees</h1>${isOwner() ? html`<button class="btn btn-primary" data-new>+ Add employee</button>` : ''}</div>
       ${ownerNote()}
-      <p class="muted">Only signed-in employees can add or redeem points. <b>Cashiers</b> use the register and must scan a live QR code. <b>Managers</b> can also look up members by phone, adjust points, void transactions and view reports. <b>Owners</b> control everything, including employees, rewards and settings.</p>
+      <p class="muted">Only signed-in employees can add stamps or redeem free washes. <b>Cashiers</b> use the register and must scan a live QR code. <b>Managers</b> can also look up members by phone, adjust stamps, void transactions and view reports. <b>Owners</b> control everything, including employees, rewards and settings.</p>
       <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Washes (30d)</th><th>Redemptions (30d)</th><th>Manual (30d)</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
       <tbody>${list.map((e) => html`<tr><td><b>${e.name}</b><div class="small muted">${e.email}</div></td><td><span class="badge ${raw(e.role === 'owner' ? 'dark' : '')}">${e.role}</span></td>
         <td>${e.earns30}</td><td>${e.redeems30}</td><td>${e.manual30 ? html`<span class="badge warn">${e.manual30}</span>` : '0'}</td>
@@ -300,7 +297,7 @@
       fields: [
         { name: 'firstName', label: 'First name', required: true }, { name: 'lastName', label: 'Last name' },
         { name: 'email', label: 'Email (used to sign in)', type: 'email', required: true },
-        { name: 'phone', label: 'Phone', hint: 'Used to stop employees from adding points to their own rewards account.' },
+        { name: 'phone', label: 'Phone', hint: 'Used to stop employees from stamping their own rewards account.' },
         { name: 'role', label: 'Role', type: 'select', value: 'cashier', options: roles },
         { name: 'password', label: 'Temporary password', type: 'text', hint: 'At least 8 characters with a letter and a number.' },
       ],
@@ -335,18 +332,18 @@
           <p class="hint">Addresses and phone numbers are on the <a href="#locations">Locations</a> page.</p>
           <div class="field"><label>Website</label><input name="business_website" value="${s.business_website}" ${dis}></div>
         </div>
-        <div class="card"><h2>Points</h2>
-          <div class="field"><label>Points per stamp</label><input type="number" min="1" name="stamp_points" value="${s.stamp_points}" ${dis}><div class="hint">How many points fill one box on the digital punch card, and what each paper-card stamp is worth when transferred. Set the Regular Wash to earn this many points.</div></div>
-          <div class="field"><label>Sign-up bonus points</label><input type="number" min="0" name="signup_bonus" value="${s.signup_bonus}" ${dis}></div>
-          <div class="alert ok">✓ Points never expire. Customers keep their points until they use them.</div>
-          <p class="hint">Points per wash are set on the <a href="#services">Wash packages</a> page. Rewards are on the <a href="#rewards">Rewards</a> page.</p>
+        <div class="card"><h2>Stamps</h2>
+          <div class="alert info">Every visit earns exactly <b>1 stamp</b>, whatever wash the customer buys.</div>
+          <div class="field section-gap"><label>Free stamps for new members</label><input type="number" min="0" max="20" name="signup_bonus" value="${s.signup_bonus}" ${dis}><div class="hint">0 = none. Paper cards don't give one, so the default is 0.</div></div>
+          <div class="alert ok">✓ Stamps never expire. Customers keep them until they use them.</div>
+          <p class="hint">How many stamps a free wash takes is set on the <a href="#rewards">Rewards</a> page.</p>
         </div>
         <div class="card"><h2>Fraud prevention</h2>
           <div class="field"><label>Minutes between earns for the same customer</label><input type="number" min="0" name="earn_cooldown_minutes" value="${s.earn_cooldown_minutes}" ${dis}><div class="hint">Stops the same code being scanned twice for one wash. 0 = off.</div></div>
-          <div class="field"><label>Max washes earning points per customer per day</label><input type="number" min="0" name="max_earns_per_day" value="${s.max_earns_per_day}" ${dis}><div class="hint">0 = no limit.</div></div>
+          <div class="field"><label>Max stamps per customer per day</label><input type="number" min="0" name="max_earns_per_day" value="${s.max_earns_per_day}" ${dis}><div class="hint">0 = no limit.</div></div>
           <div class="field"><label>QR code lifetime (seconds)</label><input type="number" min="60" max="3600" name="qr_ttl_seconds" value="${s.qr_ttl_seconds}" ${dis}><div class="hint">Codes refresh automatically on the customer's phone and work only once, so screenshots can't be reused.</div></div>
-          <div class="field"><label>Largest adjustment a manager can make (points)</label><input type="number" min="0" name="max_manual_adjust" value="${s.max_manual_adjust}" ${dis}><div class="hint">Owners have no limit. 0 = no limit.</div></div>
-          <div class="field"><label class="check"><input type="checkbox" name="cashier_manual_entry" ${raw(s.cashier_manual_entry === '1' ? 'checked' : '')} ${dis}> <span>Let cashiers add points by phone lookup (without a QR scan)</span></label><div class="hint">Off is safest: only managers can then add points without a live QR code. Cashiers can never redeem without one.</div></div>
+          <div class="field"><label>Largest adjustment a manager can make (stamps)</label><input type="number" min="0" name="max_manual_adjust" value="${s.max_manual_adjust}" ${dis}><div class="hint">Owners have no limit. 0 = no limit.</div></div>
+          <div class="field"><label class="check"><input type="checkbox" name="cashier_manual_entry" ${raw(s.cashier_manual_entry === '1' ? 'checked' : '')} ${dis}> <span>Let cashiers add stamps by phone lookup (without a QR scan)</span></label><div class="hint">Off is safest: only managers can then add stamps without a live QR code. Cashiers can never redeem without one.</div></div>
         </div>
         ${isOwner() ? html`<div class="card"><h2>Save</h2><p class="muted small">Changes apply immediately and are recorded in the audit log.</p><button class="btn btn-primary btn-block" type="submit">Save settings</button></div>` : ''}
       </form>`);
@@ -362,7 +359,7 @@
   async function audit(pageArg) {
     const page = Number(pageArg) || 1;
     const { entries } = await api('/admin/audit?page=' + page);
-    set(html`<h1>Audit log</h1><p class="muted">Every sign-in by staff, points change, void, export and settings change is recorded here and cannot be edited.</p>
+    set(html`<h1>Audit log</h1><p class="muted">Every sign-in by staff, stamp change, void, export and settings change is recorded here and cannot be edited.</p>
       <div class="card"><div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Customer / target</th><th>Details</th><th>IP</th></tr></thead>
       <tbody>${entries.map((a) => html`<tr><td class="nowrap">${fmt.dateTime(a.createdAt)}</td><td>${a.actorName || '—'} ${a.actorRole ? html`<span class="badge">${a.actorRole}</span>` : ''}</td>
         <td><b>${a.action}</b></td><td>${a.targetName || ''}</td><td><code class="json">${Object.keys(a.details).length ? JSON.stringify(a.details) : ''}</code></td><td class="small muted">${a.ip || ''}</td></tr>`)}</tbody></table></div>

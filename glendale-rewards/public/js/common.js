@@ -81,6 +81,7 @@
     money: (c) => (c == null ? '' : '$' + (c / 100).toFixed(2)),
     num: (n) => Number(n || 0).toLocaleString(),
     pts: (n) => (n > 0 ? '+' : '') + Number(n).toLocaleString(),
+    stamps: (n) => `${Number(n).toLocaleString()} stamp${Math.abs(n) === 1 ? '' : 's'}`,
     member: (m) => (m ? String(m).replace(/(\d{4})(\d{4})(\d{2})/, '$1 $2 $3') : ''),
     phone: (p) => (p && p.length === 10 ? `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}` : p || ''),
     ago: (ms) => {

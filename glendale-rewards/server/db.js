@@ -118,15 +118,15 @@ const DEFAULT_SETTINGS = {
   business_name: 'Glendale Classic Car Wash',
   business_website: 'https://www.glendalecarwash.com',
   program_name: 'Classic Rewards',
-  signup_bonus: '10',
-  // Points that make one stamp on the digital punch card. A regular wash earns one stamp.
-  stamp_points: '10',
+  // Balances are counted in stamps: every visit earns exactly 1 stamp, whatever the wash.
+  // (Database columns are still called "points"; 1 point = 1 stamp.)
+  signup_bonus: '0',
   // Fraud controls
   earn_cooldown_minutes: '30',
   max_earns_per_day: '2',
   qr_ttl_seconds: '300',
   cashier_manual_entry: '0',   // 0 = cashiers must scan a live QR; managers can always look up manually
-  max_manual_adjust: '500',    // largest single adjustment a manager may make (owners unlimited)
+  max_manual_adjust: '20',     // largest single adjustment (in stamps) a manager may make (owners unlimited)
   // Points never expire. Stored for display/clarity; there is no expiry job.
   points_expire: 'never',
 };
@@ -136,19 +136,18 @@ const DEFAULT_LOCATIONS = [
   ['San Fernando Rd', '5720 San Fernando Rd., Glendale, CA 91202', '818-247-3537', 2],
 ];
 
-// Mirrors the paper card: a regular wash is one stamp (10 points), and 9 stamps
-// earn the 10th regular wash free (90 points). Bigger washes fill the card faster.
+// Mirrors the paper card: 1 stamp per visit, whatever the wash; 9 stamps earn the
+// 10th regular wash free. Wash packages are recorded for reporting only (they all earn 1 stamp).
 // Prices are left at 0 (hidden) until the owner enters them in Admin.
 const DEFAULT_SERVICES = [
-  ['Regular Wash', 'Our basic exterior car wash', 0, 10, 1],
-  ['Deluxe Wash', 'Regular wash plus extras', 0, 15, 2],
-  ['Premium Wash', 'Our top exterior package', 0, 20, 3],
-  ['Full Service Wash', 'Exterior wash plus interior clean', 0, 25, 4],
+  ['Regular Wash', 'Our basic exterior car wash', 0, 1, 1],
+  ['Deluxe Wash', 'Regular wash plus extras', 0, 1, 2],
+  ['Premium Wash', 'Our top exterior package', 0, 1, 3],
+  ['Full Service Wash', 'Exterior wash plus interior clean', 0, 1, 4],
 ];
 
 const DEFAULT_REWARDS = [
-  ['Free Regular Wash', 'Your 10th regular wash is on us', 'free_wash', 90, 1],
-  ['Free Deluxe Wash', 'Trade up: a Deluxe Wash on us', 'free_wash', 135, 2],
+  ['Free Regular Wash', 'Your 10th regular wash is on us', 'free_wash', 9, 1],
 ];
 
 function now() { return Date.now(); }
@@ -163,6 +162,20 @@ function open(file) {
   const txCols = db.prepare('PRAGMA table_info(transactions)').all().map((c) => c.name);
   if (!txCols.includes('location_id')) db.exec('ALTER TABLE transactions ADD COLUMN location_id INTEGER REFERENCES locations(id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_tx_location ON transactions(location_id)');
+
+  // Upgrade from the earlier version that counted 10 points per stamp: convert to stamps.
+  const oldScale = db.prepare("SELECT value FROM settings WHERE key = 'stamp_points'").get();
+  if (oldScale) {
+    const per = Math.max(1, parseInt(oldScale.value, 10) || 10);
+    db.exec('BEGIN');
+    // Whole stamps only (round down); reward costs round up so nothing gets cheaper.
+    db.prepare('UPDATE users SET points_balance = CAST(points_balance / ? AS INTEGER), lifetime_points = CAST(lifetime_points / ? AS INTEGER)').run(per, per);
+    db.prepare("UPDATE transactions SET points = CASE WHEN type = 'earn' THEN 1 ELSE CAST(points / ? AS INTEGER) END").run(per);
+    db.prepare('UPDATE rewards SET points_cost = MAX(1, CAST((points_cost + ? - 1) / ? AS INTEGER))').run(per, per);
+    db.exec("UPDATE services SET points = 1; DELETE FROM settings WHERE key = 'stamp_points'");
+    db.prepare("UPDATE settings SET value = CAST(CAST(value AS INTEGER) / ? AS INTEGER) WHERE key IN ('signup_bonus','max_manual_adjust')").run(per);
+    db.exec('COMMIT');
+  }
 
   const insSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, v);

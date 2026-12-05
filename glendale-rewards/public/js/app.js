@@ -25,7 +25,7 @@
 
   const rewardRow = (r) => html`<div class="reward-item ${raw(r.available ? '' : 'locked')}">
     <div class="icon">${REWARD_ICON[r.kind] || '🎁'}</div>
-    <div class="info"><b>${r.name}</b><span class="small muted">${fmt.num(r.pointsCost)} points${r.available ? '' : ` · ${fmt.num(r.pointsNeeded)} more to go`}</span></div>
+    <div class="info"><b>${r.name}</b><span class="small muted">${fmt.stamps(r.pointsCost)}${r.available ? '' : ` · ${fmt.num(r.pointsNeeded)} more to go`}</span></div>
     ${r.available ? html`<button class="btn btn-primary btn-sm" data-redeem="${r.id}">Redeem</button>` : html`<span class="badge">Locked</span>`}</div>`;
 
   async function load() {
@@ -40,7 +40,7 @@
     const n = data.nextReward;
     if (n) {
       setTimeout(() => { $('progressBar').style.width = Math.round(n.progress * 100) + '%'; }, 50);
-      $('nextText').textContent = `${fmt.num(n.pointsNeeded)} points to ${n.name}`;
+      $('nextText').textContent = `${fmt.stamps(n.pointsNeeded)} to go until your ${n.name}`;
     } else {
       $('progressBar').style.width = '100%';
       $('nextText').textContent = 'You can redeem every reward! 🎉';
@@ -62,7 +62,7 @@
     $('readyList').innerHTML = String(html`${ready.map(rewardRow)}`);
     $('recentList').innerHTML = data.recent.length ? String(html`${data.recent.slice(0, 5).map(txRow)}`) : '<p class="muted">No visits yet. Show your QR code on your next wash!</p>';
     $('rewardsList').innerHTML = String(html`${data.rewards.map(rewardRow)}`);
-    $('earnList').innerHTML = String(html`${data.services.map((s) => html`<div class="reward-item"><div class="icon">🚿</div><div class="info"><b>${s.name}</b><span class="small muted">${s.priceCents ? fmt.money(s.priceCents) : ''}</span></div><span class="pts-pos">+${s.points} pts</span></div>`)}`);
+    $('earnList').innerHTML = String(html`${data.services.map((s) => html`<div class="reward-item"><div class="icon">🚿</div><div class="info"><b>${s.name}</b><span class="small muted">${s.priceCents ? fmt.money(s.priceCents) : ''}</span></div><span class="pts-pos">1 stamp</span></div>`)}`);
     $('pf_first').value = u.firstName; $('pf_last').value = u.lastName; $('pf_email').value = u.email;
     $('pf_phone').value = fmt.phone(u.phone); $('pf_marketing').checked = u.marketingOptIn;
     $('memberSince').textContent = fmt.date(u.createdAt) + ' · Member ' + fmt.member(u.memberNumber);
@@ -85,7 +85,7 @@
       $('qrBox').innerHTML = q.svg; // server-generated SVG
       $('qrMember').textContent = fmt.member(q.memberNumber);
       const rb = $('qrReward');
-      if (q.reward) { rb.textContent = '🎁 Redeeming: ' + q.reward.name + ' (' + q.reward.pointsCost + ' pts)'; rb.classList.remove('hidden'); }
+      if (q.reward) { rb.textContent = '🎁 Redeeming: ' + q.reward.name + ' (' + fmt.stamps(q.reward.pointsCost) + ')'; rb.classList.remove('hidden'); }
       else rb.classList.add('hidden');
       clearInterval(qrTimer);
       const tick = () => {
@@ -126,7 +126,7 @@
         const diff = fresh.user.points - before;
         data = fresh;
         closeQr();
-        toast(diff > 0 ? `+${diff} points added! New balance: ${fresh.user.points}` : `Reward redeemed! New balance: ${fresh.user.points}`, 'ok');
+        toast(diff > 0 ? `Stamped! You now have ${fmt.stamps(fresh.user.points)}.` : `Free wash redeemed! You have ${fmt.stamps(fresh.user.points)} left.`, 'ok');
       }
     } catch { /* ignore */ }
   }, 4000);

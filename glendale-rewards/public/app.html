@@ -3,11 +3,11 @@
 <header class="site-header"><div class="inner"><a class="brand" href="/"><img src="/img/logo.svg" alt=""><span class="name">Glendale Classic Car Wash<small>Classic Rewards</small></span></a><nav><a href="#" data-logout>Sign out</a></nav></div></header>
 <div class="stripe"></div>
 <main class="app-shell">
-  <div class="alert ok hidden" id="welcome">🎉 Welcome to Classic Rewards! Your bonus points are already in your account.</div>
+  <div class="alert ok hidden" id="welcome">🎉 Welcome to Classic Rewards! Your digital punch card is ready.</div>
 
   <section data-tab="home">
     <div class="points-card">
-      <div class="row between"><div class="label">Points balance</div><div class="small" id="hello"></div></div>
+      <div class="row between"><div class="label">Stamps</div><div class="small" id="hello"></div></div>
       <div class="big" id="balance">–</div>
       <div class="member" id="memberNo"></div>
       <div id="nextWrap">
@@ -21,22 +21,22 @@
       <button class="btn btn-sun btn-block hidden" id="freeReadyBtn"></button></div>
     <div class="stat-chips">
       <div class="stat-chip"><b id="visits">–</b><span>Washes</span></div>
-      <div class="stat-chip"><b id="lifetime">–</b><span>Points earned</span></div>
+      <div class="stat-chip"><b id="lifetime">–</b><span>Stamps earned</span></div>
       <div class="stat-chip"><b id="redeemed">–</b><span>Rewards used</span></div>
     </div>
     <div class="card" id="readyCard"><h2>Ready to redeem</h2><div id="readyList"></div></div>
     <div class="card"><div class="row between"><h2>Recent activity</h2><button class="btn btn-ghost btn-sm" data-goto="history">See all</button></div><div id="recentList"></div></div>
-    <div class="card"><h2>Points never expire</h2><p class="muted small">Unlike the paper card, your stamps don't disappear if you don't use them within the year. Your stamps and points stay yours until you use them. Have an old paper card with stamps? Show it at the counter and we'll add them here.</p></div>
+    <div class="card"><h2>Stamps never expire</h2><p class="muted small">Unlike the paper card, your stamps don't disappear if you don't use them within the year. They stay yours until you use them. Have an old paper card with stamps? Show it at the counter and we'll add them here.</p></div>
     <div class="card"><h2>Use it at both locations</h2><div id="locList"></div></div>
   </section>
 
   <section data-tab="rewards" class="hidden">
-    <div class="card"><h2>Rewards</h2><p class="muted small">Choose a reward, then show the code to the cashier. Points are only used once the cashier confirms.</p><div id="rewardsList"></div></div>
+    <div class="card"><h2>Rewards</h2><p class="muted small">Choose a reward, then show the code to the cashier. Stamps are only used once the cashier confirms.</p><div id="rewardsList"></div></div>
     <div class="card"><h2>How to earn</h2><div id="earnList"></div></div>
   </section>
 
   <section data-tab="history" class="hidden">
-    <div class="card"><h2>Visit &amp; points history</h2><div id="historyList"></div>
+    <div class="card"><h2>Visit &amp; stamp history</h2><div id="historyList"></div>
       <div class="center"><button class="btn btn-ghost btn-sm hidden" id="moreHistory">Load more</button></div></div>
   </section>
 
@@ -48,7 +48,7 @@
         <div class="field"><label for="pf_last">Last name</label><input id="pf_last" required></div></div>
         <div class="field"><label for="pf_email">Email</label><input id="pf_email" disabled><div class="hint">To change your email, ask a manager at the counter.</div></div>
         <div class="field"><label for="pf_phone">Mobile phone</label><input id="pf_phone" type="tel" required></div>
-        <div class="field"><label class="check"><input type="checkbox" id="pf_marketing"> <span>Send me deals and bonus-point offers</span></label></div>
+        <div class="field"><label class="check"><input type="checkbox" id="pf_marketing"> <span>Send me deals and special offers</span></label></div>
         <button class="btn btn-primary" type="submit">Save changes</button>
       </form>
     </div>

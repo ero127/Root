@@ -116,18 +116,18 @@
       <div class="head">
         <div><h2>${c.name}</h2><div class="small muted">Member ${fmt.member(c.memberNumber)} · since ${fmt.date(c.memberSince)}</div>
           <div class="small muted">${fmt.num(c.totalVisits)} washes · last visit ${fmt.ago(c.lastVisitAt)}</div><div class="row">${methodBadge}</div></div>
-        <div class="center"><div class="balance">${fmt.num(c.points)}</div><div class="small muted">points</div></div>
+        <div class="center"><div class="balance">${fmt.num(c.points)}</div><div class="small muted">stamp${c.points === 1 ? '' : 's'}</div></div>
       </div>
       ${live ? html`
-        ${v.requestedReward ? html`<div class="alert info">🎁 Customer chose <b>${v.requestedReward.name}</b> (${v.requestedReward.pointsCost} pts). Confirm below.</div>` : ''}
-        <h3>Add points for today's wash</h3>
+        ${v.requestedReward ? html`<div class="alert info">🎁 Customer chose <b>${v.requestedReward.name}</b> (${fmt.stamps(v.requestedReward.pointsCost)}). Confirm below.</div>` : ''}
+        <h3>Stamp today's visit: pick the wash (always 1 stamp)</h3>
         ${v.earnBlockedReason ? html`<div class="alert warn">⚠ ${v.earnBlockedReason}</div>` : ''}
         <div class="svc-grid">${v.services.map((s) => html`<button class="svc-btn" data-earn="${s.id}" ${raw(v.earnBlockedReason ? 'disabled' : '')}>
-          <b>${s.name}</b><span class="small muted">${s.priceCents ? fmt.money(s.priceCents) : ''}</span><div class="pts">+${s.points} pts</div></button>`)}</div>
+          <b>${s.name}</b><span class="small muted">${s.priceCents ? fmt.money(s.priceCents) : ''}</span><div class="pts">+1 stamp</div></button>`)}</div>
         <h3>Redeem a reward</h3>
         ${current.customerId && !canRedeemManual ? html`<div class="alert warn">Redeeming without the customer's QR code needs a manager.</div>` : ''}
         <div class="svc-grid">${v.rewards.map((r) => html`<button class="svc-btn reward ${raw(v.requestedReward?.id === r.id ? 'requested' : '')}" data-redeem="${r.id}" ${raw(r.available && (current.code || canRedeemManual) ? '' : 'disabled')}>
-          <b>${REWARD_ICON[r.kind] || ''} ${r.name}</b><div class="${raw(r.available ? 'pts' : 'small muted')}">${r.available ? `−${r.pointsCost} pts` : `needs ${r.pointsNeeded} more`}</div></button>`)}</div>
+          <b>${REWARD_ICON[r.kind] || ''} ${r.name}</b><div class="${raw(r.available ? 'pts' : 'small muted')}">${r.available ? `uses ${fmt.stamps(r.pointsCost)}` : `needs ${fmt.stamps(r.pointsNeeded)} more`}</div></button>`)}</div>
       ` : ''}
       <div class="row" ><button class="btn btn-ghost" id="done">Done · next customer</button></div>`);
     $('done').onclick = () => { current = null; render(); $('codeInput').focus(); };
@@ -141,7 +141,7 @@
     if (!locationId()) { toast('Choose this register\'s location first (top of the page).', 'error'); $('locSelect').focus(); return; }
     if (redeemBtn) {
       const r = current.view.rewards.find((x) => x.id === Number(redeemBtn.dataset.redeem));
-      const ok = await modal({ title: 'Redeem reward?', body: `Use ${r.pointsCost} points from ${current.view.customer.name} for "${r.name}"?`, submitLabel: 'Redeem' });
+      const ok = await modal({ title: 'Redeem reward?', body: `Use ${fmt.stamps(r.pointsCost)} from ${current.view.customer.name}'s card for "${r.name}"?`, submitLabel: 'Redeem' });
       if (!ok) return;
     }
     busy = true;
@@ -149,7 +149,7 @@
       const out = earnBtn
         ? await api('/staff/earn', { method: 'POST', body: { ...target(), serviceId: Number(earnBtn.dataset.earn) } })
         : await api('/staff/redeem', { method: 'POST', body: { ...target(), rewardId: Number(redeemBtn.dataset.redeem) } });
-      const msg = earnBtn ? `+${out.pointsAdded} points · ${out.service}` : `Redeemed ${out.reward}`;
+      const msg = earnBtn ? `+1 stamp · ${out.service}` : `Redeemed ${out.reward}`;
       // The QR code is single-use; a manual lookup stays open for managers.
       // A QR code is single-use, so after a QR transaction the actions close until the next scan.
       // A manager's manual lookup stays open.
@@ -172,7 +172,7 @@
         const { results } = await api('/staff/search?q=' + encodeURIComponent(q));
         $('searchResults').innerHTML = results.length ? String(html`<div class="table-wrap"><table><tbody>${results.map((r) => html`
           <tr class="clickable" data-pick="${r.id}"><td><b>${r.name}</b><div class="small muted">${fmt.member(r.memberNumber)}${r.phoneLast4 ? ' · ••• ' + r.phoneLast4 : ''}</div></td>
-          <td class="nowrap">${fmt.num(r.points)} pts</td><td>${r.active ? '' : html`<span class="badge danger">Disabled</span>`}</td></tr>`)}</tbody></table></div>`) : '<p class="muted small">No members found.</p>';
+          <td class="nowrap">${fmt.stamps(r.points)}</td><td>${r.active ? '' : html`<span class="badge danger">Disabled</span>`}</td></tr>`)}</tbody></table></div>`) : '<p class="muted small">No members found.</p>';
       } catch (e) { toast(e.message, 'error'); }
     }, 250);
   });
@@ -195,7 +195,7 @@
     const b = e.target.closest('[data-void]'); if (!b) return;
     modal({
       title: 'Undo transaction', submitLabel: 'Undo', danger: true,
-      body: 'This reverses the points. The reason is recorded.',
+      body: 'This reverses the stamp or reward. The reason is recorded.',
       fields: [{ name: 'reason', label: 'Reason', value: 'Wrong wash package selected' }],
       onSubmit: (v) => api(`/staff/transactions/${b.dataset.void}/void`, { method: 'POST', body: v }),
     }).then((out) => { if (out) { toast('Transaction undone', 'ok'); loadRecent(); current = null; render(); } });

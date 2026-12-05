@@ -26,7 +26,7 @@ Try it with sample data (a cashier, a manager, 12 customers and 60 days of visit
 
 ```bash
 npm run seed-demo   # cashier@demo.test, manager@demo.test, ana@demo.test
-npm test            # 15 API tests: permissions, QR security, fraud limits, voids
+npm test            # 16 API tests: permissions, QR security, fraud limits, voids
 ```
 
 ### Settings (environment variables)
@@ -51,20 +51,21 @@ npm test            # 15 API tests: permissions, QR security, fraud limits, void
 
 ## How the rewards work
 
-* **It works like the paper card.** Customers see a digital punch card with 10 boxes and the same blue "for Regular wash" band. A regular wash earns one stamp (10 points). After 9 stamps, the 10th regular wash is free (90 points).
-* Bigger washes fill the card faster (defaults: Deluxe 15, Premium 20, Full Service 25 points). **Wash names, prices and points are placeholders: enter the real menu in Admin → Wash packages.** Prices stay hidden until you enter them.
-* Rewards default to Free Regular Wash (90) and Free Deluxe Wash (135). Add discounts or other services in Admin → Rewards.
-* New members get a small sign-up bonus (default 10 points, one stamp).
+* **It works exactly like the paper card: 1 stamp per visit.** Every visit earns one stamp, whatever wash the customer buys. After 9 stamps, the 10th regular wash is free. Customers see a digital punch card with 10 boxes and the same blue "for Regular wash" band.
+* The cashier still picks which wash was bought. That doesn't change the stamp (always 1); it's recorded so the owner can see what customers buy. **Wash names and prices are placeholders: enter the real menu in Admin → Wash packages.** Prices stay hidden until you enter them.
+* The only default reward is Free Regular Wash (9 stamps). The owner can add others in Admin → Rewards, priced in stamps.
+* New members get no free stamps by default, the same as the paper card. The owner can turn on a sign-up stamp in Settings.
 * **Both locations:** one account works at either location. Each register picks its location once, every transaction records where it happened, and Admin reports by location.
-* **No expiration.** Unused paper-card stamps expired every year. Here there is no expiry at all, even if a customer doesn't visit for a long time.
-* **Paper cards move over by stamp count:** a manager opens the customer → **Transfer paper card**, enters how many stamps are punched and the card details, and keeps or marks the paper card so it can't be used again.
+* **No expiration.** Unused paper-card stamps expired every year. Here there is no expiry at all.
+* **Paper cards move over by stamp count:** a manager opens the customer → **Transfer paper card**, enters how many stamps are punched (each becomes one digital stamp) and the card details, and keeps or marks the paper card so it can't be used again.
+* Internally the database columns are still named `points`; 1 point = 1 stamp. A database from the earlier 10-points-per-stamp version is converted automatically on start.
 
 ## Fraud prevention
 
 * **Only signed-in employees can add or redeem points.** Customers have no way to change their own balance, and every staff action is checked on the server.
 * **QR codes are signed, short-lived and single-use.** The code is signed with a server-side key, so it cannot be forged or edited. It expires after 5 minutes (configurable) and refreshes on its own. Once used for a transaction it cannot be used again, so screenshots and shared photos don't work. A manager can revoke all of a customer's codes instantly.
-* **Limits:** a cooldown between earns (default 30 min) and a maximum number of earning washes per customer per day (default 2).
-* **Roles:** cashiers must scan a live QR code. Phone/name lookup without a code is manager-only, unless the owner allows cashiers to use it for earning. Redeeming without a code is always manager-only. Managers' manual adjustments are capped (default 500 points), and only the owner manages employees, rewards and settings.
+* **Limits:** a cooldown between earns (default 30 min) and a maximum of 2 stamps per customer per day (adjustable).
+* **Roles:** cashiers must scan a live QR code. Phone/name lookup without a code is manager-only, unless the owner allows cashiers to use it for earning. Redeeming without a code is always manager-only. Managers' manual adjustments are capped (default 20 stamps), and only the owner manages employees, rewards and settings.
 * **No self-dealing:** an employee can't earn or redeem on a rewards account with their own phone number.
 * **Mistakes and voids:** cashiers can undo their own transaction within 10 minutes; anything else needs a manager and a reason. Points already spent can't be voided away.
 * **Audit log:** staff sign-ins, every points change, void, adjustment, export and settings change, with who, when and IP. The Overview and Employees pages surface manual entries and voids per employee.
