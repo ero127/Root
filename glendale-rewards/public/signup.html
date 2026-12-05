@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0b1f3a"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/styles.css"><title>Join | Glendale Clean Rewards</title></head><body>
+<header class="site-header"><div class="inner"><a class="brand" href="/"><img src="/img/logo.svg" alt=""><span class="name">Glendale Car Wash<small>Clean Rewards</small></span></a><nav><a href="/login">Sign in</a></nav></div></header>
+<div class="stripe"></div>
+<main class="auth-wrap"><form class="card auth-card" id="signupForm" novalidate>
+  <img class="logo-big" src="/img/logo.svg" alt="">
+  <h1 class="center">Join Clean Rewards</h1>
+  <p class="center muted">Free to join. <b id="bonusLine"></b> Points never expire.</p>
+  <div class="form-error hidden" id="err"></div>
+  <div class="two">
+    <div class="field"><label for="firstName">First name</label><input id="firstName" autocomplete="given-name" required></div>
+    <div class="field"><label for="lastName">Last name</label><input id="lastName" autocomplete="family-name" required></div>
+  </div>
+  <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="email" required></div>
+  <div class="field"><label for="phone">Mobile phone</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(818) 555-0123" required></div>
+  <div class="field"><label for="password">Create a password</label><input id="password" type="password" autocomplete="new-password" required><div class="hint">At least 8 characters, with a letter and a number.</div></div>
+  <div class="field"><label class="check"><input type="checkbox" id="marketingOptIn"> <span>Send me exclusive deals and bonus-point offers.</span></label></div>
+  <div class="field"><label class="check"><input type="checkbox" id="agree"> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">rewards program terms</a>.</span></label></div>
+  <button class="btn btn-sun btn-block btn-lg" type="submit">Create my rewards card</button>
+  <p class="center">Already a member? <a href="/login">Sign in</a></p>
+</form></main>
+<script src="/js/common.js"></script><script src="/js/auth.js"></script>
+</body></html>

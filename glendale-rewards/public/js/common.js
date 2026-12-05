@@ -1,0 +1,107 @@
+'use strict';
+// Shared helpers for every page. All dynamic text is escaped before it reaches the DOM.
+(function () {
+  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
+  class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
+  const raw = (s) => new Raw(s);
+  // Tagged template: html`<b>${name}</b>` escapes name; arrays are joined; raw() passes through.
+  function html(strings, ...vals) {
+    let out = strings[0];
+    vals.forEach((v, i) => {
+      if (v instanceof Raw) out += v.s;
+      else if (Array.isArray(v)) out += v.map((x) => (x instanceof Raw ? x.s : esc(x))).join('');
+      else out += esc(v);
+      out += strings[i + 1];
+    });
+    return raw(out);
+  }
+
+  async function api(path, { method = 'GET', body } = {}) {
+    const opts = { method, headers: { 'X-Requested-With': 'GCWRewards' }, credentials: 'same-origin' };
+    if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    let res;
+    try { res = await fetch('/api' + path, opts); } catch { throw new Error('Cannot reach the server. Check your connection.'); }
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && !path.startsWith('/auth/')) { location.href = '/login?next=' + encodeURIComponent(location.pathname); throw new Error('Please sign in.'); }
+    if (!res.ok) { const e = new Error(data.error || 'Something went wrong.'); e.status = res.status; throw e; }
+    return data;
+  }
+
+  function toast(msg, kind = '') {
+    let box = document.getElementById('toasts');
+    if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+    const t = document.createElement('div');
+    t.className = 'toast ' + kind;
+    t.textContent = msg;
+    box.appendChild(t);
+    setTimeout(() => t.remove(), kind === 'error' ? 5000 : 3200);
+  }
+
+  // Simple modal. fields: [{name,label,type,value,options,hint,required}]
+  function modal({ title, body = '', fields = [], submitLabel = 'Save', danger = false, onSubmit, cancelLabel = 'Cancel', wide = false }) {
+    return new Promise((resolve) => {
+      const bd = document.createElement('div');
+      bd.className = 'modal-backdrop';
+      const fieldHtml = fields.map((f) => {
+        const id = 'm_' + f.name;
+        if (f.type === 'checkbox') return html`<div class="field"><label class="check"><input type="checkbox" id="${id}" name="${f.name}" ${raw(f.value ? 'checked' : '')}> <span>${f.label}</span></label></div>`;
+        if (f.type === 'select') return html`<div class="field"><label for="${id}">${f.label}</label><select id="${id}" name="${f.name}">${f.options.map((o) => html`<option value="${o.value}" ${raw(String(o.value) === String(f.value) ? 'selected' : '')}>${o.label}</option>`)}</select>${f.hint ? html`<div class="hint">${f.hint}</div>` : ''}</div>`;
+        if (f.type === 'textarea') return html`<div class="field"><label for="${id}">${f.label}</label><textarea id="${id}" name="${f.name}" rows="3">${f.value ?? ''}</textarea>${f.hint ? html`<div class="hint">${f.hint}</div>` : ''}</div>`;
+        return html`<div class="field"><label for="${id}">${f.label}</label><input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${f.value ?? ''}" ${raw(f.required ? 'required' : '')} ${raw(f.attrs || '')}>${f.hint ? html`<div class="hint">${f.hint}</div>` : ''}</div>`;
+      });
+      bd.innerHTML = String(html`<form class="modal" ${raw(wide ? 'data-wide' : '')} role="dialog" aria-modal="true" aria-label="${title}">
+        <h2>${title}</h2><div class="form-error hidden"></div>${body instanceof Raw ? body : html`${body ? html`<p class="muted">${body}</p>` : ''}`}${fieldHtml}
+        <div class="actions"><button type="button" class="btn btn-ghost" data-cancel>${cancelLabel}</button>
+        ${onSubmit !== null ? html`<button type="submit" class="btn ${raw(danger ? 'btn-danger' : 'btn-primary')}">${submitLabel}</button>` : ''}</div></form>`);
+      document.body.appendChild(bd);
+      const form = bd.querySelector('form');
+      const err = form.querySelector('.form-error');
+      const close = (v) => { bd.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
+      const onKey = (e) => { if (e.key === 'Escape') close(null); };
+      document.addEventListener('keydown', onKey);
+      bd.addEventListener('mousedown', (e) => { if (e.target === bd) close(null); });
+      form.querySelector('[data-cancel]').onclick = () => close(null);
+      const first = form.querySelector('input,select,textarea'); if (first) first.focus();
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const values = {};
+        fields.forEach((f) => { const el = form.elements[f.name]; values[f.name] = f.type === 'checkbox' ? el.checked : el.value; });
+        const btn = form.querySelector('button[type=submit]');
+        btn.disabled = true; err.classList.add('hidden');
+        try { const out = onSubmit ? await onSubmit(values) : values; close(out ?? values); }
+        catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); btn.disabled = false; }
+      };
+    });
+  }
+
+  const fmt = {
+    date: (ms) => (ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'),
+    dateTime: (ms) => (ms ? new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'),
+    money: (c) => (c == null ? '' : '$' + (c / 100).toFixed(2)),
+    num: (n) => Number(n || 0).toLocaleString(),
+    pts: (n) => (n > 0 ? '+' : '') + Number(n).toLocaleString(),
+    member: (m) => (m ? String(m).replace(/(\d{4})(\d{4})(\d{2})/, '$1 $2 $3') : ''),
+    phone: (p) => (p && p.length === 10 ? `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}` : p || ''),
+    ago: (ms) => {
+      if (!ms) return 'never';
+      const m = Math.round((Date.now() - ms) / 60000);
+      if (m < 1) return 'just now'; if (m < 60) return m + ' min ago';
+      const h = Math.round(m / 60); if (h < 24) return h + ' hr ago';
+      const d = Math.round(h / 24); return d === 1 ? 'yesterday' : d + ' days ago';
+    },
+  };
+  const TX_LABEL = { earn: 'Wash', redeem: 'Reward', adjust: 'Adjustment', bonus: 'Bonus', legacy: 'Card transfer' };
+  const REWARD_ICON = { free_wash: '🚗', discount: '🏷️', service: '✨', other: '🎁' };
+
+  async function logout() {
+    try { await api('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+    location.href = '/login';
+  }
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-logout]');
+    if (el) { e.preventDefault(); logout(); }
+  });
+
+  window.GCW = { esc, html, raw, api, toast, modal, fmt, TX_LABEL, REWARD_ICON, logout };
+})();

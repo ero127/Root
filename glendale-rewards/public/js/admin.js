@@ -1,0 +1,335 @@
+'use strict';
+(function () {
+  const { api, html, raw, toast, modal, fmt, TX_LABEL, REWARD_ICON } = window.GCW;
+  const main = document.getElementById('main');
+  let me = null;
+  const isOwner = () => me.role === 'owner';
+  const set = (h) => { main.innerHTML = String(h); };
+  const ptsCls = (n) => raw(n >= 0 ? 'pts-pos' : 'pts-neg');
+  const ownerNote = () => (isOwner() ? '' : html`<div class="alert info">Only the owner can change these. You can view them.</div>`);
+
+  // ---------- router ----------
+  const routes = { overview, customers, customer, transactions, rewards: () => catalog('rewards'), services: () => catalog('services'), employees, settings, audit };
+  async function route() {
+    const [name, arg] = (location.hash.slice(1) || 'overview').split('/');
+    const fn = routes[name] || overview;
+    document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === name || (name === 'customer' && b.dataset.nav === 'customers')));
+    try { await fn(arg); } catch (e) { set(html`<div class="alert danger">${e.message}</div>`); }
+    window.scrollTo(0, 0);
+  }
+  document.getElementById('sidebar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-nav]'); if (b) location.hash = b.dataset.nav;
+  });
+  window.addEventListener('hashchange', route);
+
+  function pager(total, page, size, onPage) {
+    const pages = Math.max(1, Math.ceil(total / size));
+    setTimeout(() => {
+      main.querySelector('[data-prev]')?.addEventListener('click', () => onPage(page - 1));
+      main.querySelector('[data-next]')?.addEventListener('click', () => onPage(page + 1));
+    });
+    return html`<div class="pager"><span class="small muted">${fmt.num(total)} total · page ${page} of ${pages}</span>
+      <button class="btn btn-ghost btn-sm" data-prev ${raw(page <= 1 ? 'disabled' : '')}>‹ Prev</button>
+      <button class="btn btn-ghost btn-sm" data-next ${raw(page >= pages ? 'disabled' : '')}>Next ›</button></div>`;
+  }
+
+  function barChart(daily) {
+    const W = 600; const H = 180; const pad = 24;
+    const max = Math.max(4, ...daily.map((d) => d.visits));
+    const bw = (W - pad) / daily.length;
+    const bars = daily.map((d, i) => {
+      const h = ((H - pad - 8) * d.visits) / max;
+      const label = new Date(d.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      return `<rect class="bar" x="${(pad + i * bw + 2).toFixed(1)}" y="${(H - pad - h).toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${h.toFixed(1)}" rx="3"><title>${label}: ${d.visits} washes</title></rect>` +
+        (i % 5 === 0 || i === daily.length - 1 ? `<text x="${(pad + i * bw + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="${i === daily.length - 1 ? 'end' : 'middle'}">${label}</text>` : '');
+    }).join('');
+    const grid = [0, 0.5, 1].map((f) => { const y = (H - pad - (H - pad - 8) * f).toFixed(1); return `<line class="grid-line" x1="${pad}" x2="${W}" y1="${y}" y2="${y}"/><text x="0" y="${y}" dy="3">${Math.round(max * f)}</text>`; }).join('');
+    return raw(`<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Washes per day, last 30 days">${grid}${bars}</svg>`);
+  }
+
+  // ---------- overview ----------
+  async function overview() {
+    const s = await api('/admin/stats');
+    const kpi = (k, v, d) => html`<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
+    set(html`<h1>Overview</h1>
+      <div class="grid grid-4">
+        ${kpi('Members', fmt.num(s.members), `+${fmt.num(s.newMembers30)} in the last 30 days`)}
+        ${kpi('Washes today', fmt.num(s.visitsToday), `${fmt.num(s.visits7)} this week · ${fmt.num(s.visits30)} in 30 days`)}
+        ${kpi('Repeat customers', s.repeatRate90 + '%', 'Members with 2+ washes in 90 days')}
+        ${kpi('Rewards redeemed', fmt.num(s.redemptions30), `${fmt.num(s.pointsRedeemed30)} points in 30 days`)}
+        ${kpi('Points issued', fmt.num(s.pointsIssued30), 'Last 30 days')}
+        ${kpi('Outstanding points', fmt.num(s.outstandingPoints), 'Unredeemed balance (never expires)')}
+        ${kpi('Manual entries', fmt.num(s.manual30), 'Without QR scan, last 30 days')}
+        ${kpi('Voided', fmt.num(s.voids30), 'Transactions undone, last 30 days')}
+      </div>
+      <div class="grid grid-2" >
+        <div class="card"><h2>Washes per day (last 30 days)</h2>${barChart(s.daily)}</div>
+        <div class="card"><h2>Most popular rewards (90 days)</h2>
+          ${s.topRewards.length ? html`<table><tbody>${s.topRewards.map((r) => html`<tr><td>${r.name}</td><td class="nowrap"><b>${r.n}</b> redeemed</td></tr>`)}</tbody></table>` : html`<p class="muted">No redemptions yet.</p>`}
+          <p class="hint">Watch <b>Manual entries</b> and <b>Voided</b>: a sudden rise can point to misuse. Check the Employees page for per-person activity.</p></div>
+      </div>`);
+    main.querySelector('.grid-2').classList.add('section-gap');
+  }
+
+  // ---------- customers ----------
+  let custState = { q: '', page: 1, sort: 'recent' };
+  async function customers() {
+    const { q, page, sort } = custState;
+    const data = await api(`/admin/customers?q=${encodeURIComponent(q)}&page=${page}&sort=${sort}`);
+    set(html`<div class="row between"><h1>Customers</h1>${isOwner() || me.role === 'manager' ? html`<span class="small muted">Click a customer to view history, adjust points or transfer a paper card.</span>` : ''}</div>
+      <div class="toolbar"><input id="cq" placeholder="Search name, email, phone or member #" value="${q}">
+        <select id="csort"><option value="recent">Newest</option><option value="points">Most points</option><option value="name">Name A–Z</option></select></div>
+      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Member #</th><th>Phone</th><th>Points</th><th>Washes</th><th>Last visit</th><th>Status</th></tr></thead>
+      <tbody>${data.customers.map((c) => html`<tr class="clickable" data-id="${c.id}"><td><b>${c.name}</b><div class="small muted">${c.email}</div></td>
+        <td class="nowrap">${fmt.member(c.memberNumber)}</td><td class="nowrap">${fmt.phone(c.phone)}</td><td><b>${fmt.num(c.points)}</b></td><td>${c.visits}</td>
+        <td class="nowrap">${fmt.ago(c.lastVisitAt)}</td><td>${c.active ? html`<span class="badge ok">Active</span>` : html`<span class="badge danger">Disabled</span>`}</td></tr>`)}
+      ${data.customers.length ? '' : html`<tr><td colspan="7" class="muted">No customers found.</td></tr>`}</tbody></table></div>
+      ${pager(data.total, page, data.pageSize, (p) => { custState.page = p; customers(); })}</div>`);
+    const cq = document.getElementById('cq'); const cs = document.getElementById('csort');
+    cs.value = sort;
+    let t; cq.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { custState = { ...custState, q: cq.value, page: 1 }; customers().then(() => { const el = document.getElementById('cq'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }); }, 300); });
+    cs.onchange = () => { custState = { ...custState, sort: cs.value, page: 1 }; customers(); };
+    main.querySelector('tbody').addEventListener('click', (e) => { const tr = e.target.closest('[data-id]'); if (tr) location.hash = 'customer/' + tr.dataset.id; });
+  }
+
+  function txTable(txs, { showCustomer = true } = {}) {
+    return html`<div class="table-wrap"><table><thead><tr><th>Date</th>${showCustomer ? html`<th>Customer</th>` : ''}<th>Type</th><th>Description</th><th>Points</th><th>Employee</th><th>Method</th><th></th></tr></thead>
+      <tbody>${txs.map((t) => html`<tr class="${raw(t.voided ? 'voided' : '')}"><td class="nowrap">${fmt.dateTime(t.createdAt)}</td>
+        ${showCustomer ? html`<td><a href="#customer/${t.customerId}">${t.customerName}</a></td>` : ''}
+        <td><span class="badge">${TX_LABEL[t.type]}</span></td><td>${t.description}${t.note ? html`<div class="small muted">${t.note}</div>` : ''}${t.voided ? html`<div class="small muted">Voided: ${t.voidReason}</div>` : ''}</td>
+        <td class="${ptsCls(t.points)}">${fmt.pts(t.points)}</td><td>${t.employeeName || html`<span class="muted">System</span>`}</td>
+        <td>${t.method === 'manual' ? html`<span class="badge warn">manual</span>` : t.method === 'qr' ? html`<span class="badge ok">QR</span>` : ''}</td>
+        <td>${t.voided ? html`<span class="badge">voided</span>` : html`<button class="btn btn-ghost btn-sm" data-void="${t.id}">Void</button>`}</td></tr>`)}
+      ${txs.length ? '' : html`<tr><td colspan="8" class="muted">No transactions.</td></tr>`}</tbody></table></div>`;
+  }
+  // One delegated listener for every "Void" button; each page sets what to reload afterwards.
+  let voidAfter = null;
+  const bindVoid = (after) => { voidAfter = after; };
+  main.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-void]'); if (!b) return;
+    modal({
+      title: 'Void transaction', danger: true, submitLabel: 'Void transaction',
+      body: 'This reverses the points on the customer\'s balance. The reason is saved in the audit log.',
+      fields: [{ name: 'reason', label: 'Reason', required: true }],
+      onSubmit: (v) => api(`/admin/transactions/${b.dataset.void}/void`, { method: 'POST', body: v }),
+    }).then((out) => { if (out) { toast('Transaction voided', 'ok'); voidAfter?.(); } });
+  });
+
+  async function customer(id) {
+    const { customer: c, stats, transactions: txs } = await api('/admin/customers/' + id);
+    set(html`<p><a href="#customers">‹ All customers</a></p>
+      <div class="card"><div class="detail-head">
+        <div><h1>${c.name} ${c.active ? '' : html`<span class="badge danger">Disabled</span>`}</h1>
+          <dl class="kv"><dt>Member #</dt><dd>${fmt.member(c.memberNumber)}</dd><dt>Email</dt><dd>${c.email}</dd><dt>Phone</dt><dd>${fmt.phone(c.phone)}</dd>
+          <dt>Joined</dt><dd>${fmt.date(c.createdAt)}</dd><dt>Last sign-in</dt><dd>${fmt.dateTime(c.lastLoginAt)}</dd><dt>Marketing</dt><dd>${c.marketingOptIn ? 'Opted in' : 'No'}</dd></dl></div>
+        <div class="grid grid-3" id="cstats">
+          <div class="kpi"><div class="k">Balance</div><div class="v">${fmt.num(c.points)}</div></div>
+          <div class="kpi"><div class="k">Washes</div><div class="v">${fmt.num(stats.totalVisits)}</div><div class="d">Last ${fmt.ago(stats.lastVisitAt)}</div></div>
+          <div class="kpi"><div class="k">Lifetime pts</div><div class="v">${fmt.num(c.lifetimePoints)}</div><div class="d">${stats.rewardsRedeemed} rewards used</div></div>
+        </div></div>
+        <div class="row" id="cactions">
+          <button class="btn btn-primary btn-sm" data-act="adjust">± Adjust points</button>
+          <button class="btn btn-sun btn-sm" data-act="legacy">📇 Transfer paper card</button>
+          <button class="btn btn-ghost btn-sm" data-act="edit">Edit details</button>
+          <button class="btn btn-ghost btn-sm" data-act="reset">Reset password</button>
+          <button class="btn btn-ghost btn-sm" data-act="revoke">Revoke QR codes</button>
+          <button class="btn btn-ghost btn-sm" data-act="toggle">${c.active ? 'Disable account' : 'Enable account'}</button>
+        </div></div>
+      <div class="card"><h2>History</h2>${txTable(txs, { showCustomer: false })}</div>`);
+    const reload = () => customer(id);
+    bindVoid(reload);
+    document.getElementById('cactions').addEventListener('click', async (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
+      if (act === 'adjust' || act === 'legacy') {
+        const legacy = act === 'legacy';
+        const out = await modal({
+          title: legacy ? 'Transfer points from a paper card' : 'Adjust points',
+          body: legacy ? 'Move the balance from the customer\'s old paper rewards card into their digital account. Collect or mark the paper card so it cannot be used again.' : 'Use a positive number to add points, negative to remove them.',
+          submitLabel: legacy ? 'Transfer points' : 'Save adjustment',
+          fields: [
+            { name: 'points', label: legacy ? 'Points on the paper card' : 'Points (+/−)', type: 'number', required: true, attrs: legacy ? 'min="1"' : '' },
+            { name: 'reason', label: legacy ? 'Card details (e.g. "Card #1043, 7 punches")' : 'Reason', required: true },
+          ],
+          onSubmit: (v) => api(`/admin/customers/${id}/adjust`, { method: 'POST', body: { points: Number(v.points), reason: v.reason, kind: legacy ? 'legacy' : 'adjust' } }),
+        });
+        if (out) { toast('Points updated', 'ok'); reload(); }
+      } else if (act === 'edit') {
+        const out = await modal({
+          title: 'Edit customer', fields: [
+            { name: 'firstName', label: 'First name', value: c.firstName }, { name: 'lastName', label: 'Last name', value: c.lastName },
+            { name: 'email', label: 'Email', type: 'email', value: c.email }, { name: 'phone', label: 'Phone', value: fmt.phone(c.phone) }],
+          onSubmit: (v) => api('/admin/customers/' + id, { method: 'PATCH', body: v }),
+        });
+        if (out) { toast('Saved', 'ok'); reload(); }
+      } else if (act === 'reset') {
+        const out = await modal({ title: 'Reset password?', body: 'A temporary password will be created and the customer will be signed out everywhere. Give it to them in person.', submitLabel: 'Create temporary password',
+          onSubmit: () => api(`/admin/customers/${id}/reset-password`, { method: 'POST', body: {} }) });
+        if (out) await modal({ title: 'Temporary password', body: html`<p>Give this to the customer and ask them to change it under Account → Change password:</p><p class="center"><code class="big-code">${out.temporaryPassword}</code></p>`, onSubmit: null, cancelLabel: 'Close' });
+      } else if (act === 'revoke') {
+        const out = await modal({ title: 'Revoke QR codes?', body: 'Any QR code currently on the customer\'s screen (or in a screenshot) stops working immediately. Their app will show a new code automatically.', submitLabel: 'Revoke', danger: true,
+          onSubmit: () => api(`/admin/customers/${id}/revoke-qr`, { method: 'POST', body: {} }) });
+        if (out) toast('QR codes revoked', 'ok');
+      } else if (act === 'toggle') {
+        const out = await modal({ title: c.active ? 'Disable account?' : 'Enable account?', body: c.active ? 'The customer will be signed out and their codes will not scan. Points are kept.' : 'The customer will be able to sign in and earn again.', danger: c.active, submitLabel: c.active ? 'Disable' : 'Enable',
+          onSubmit: () => api('/admin/customers/' + id, { method: 'PATCH', body: { active: !c.active } }) });
+        if (out) reload();
+      }
+    });
+  }
+
+  // ---------- transactions ----------
+  let txState = { page: 1, type: '', method: '', employee: '', from: '', to: '', voided: '' };
+  async function transactions() {
+    const qs = new URLSearchParams(Object.entries(txState).filter(([, v]) => v !== '' && v != null)).toString();
+    const [data, emps] = await Promise.all([api('/admin/transactions?' + qs), api('/admin/employees')]);
+    set(html`<div class="row between"><h1>Transactions</h1><a class="btn btn-ghost btn-sm" href="/api/admin/transactions.csv?${qs}" download>⬇ Export CSV</a></div>
+      <div class="toolbar">
+        <select id="f_type"><option value="">All types</option>${Object.entries(TX_LABEL).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select>
+        <select id="f_method"><option value="">Any method</option><option value="qr">QR scan</option><option value="manual">Manual</option><option value="system">System</option></select>
+        <select id="f_employee"><option value="">All employees</option>${emps.employees.map((e) => html`<option value="${e.id}">${e.name}</option>`)}</select>
+        <input type="date" id="f_from" aria-label="From date"><input type="date" id="f_to" aria-label="To date">
+        <label class="check small"><input type="checkbox" id="f_voided"> Voided only</label>
+      </div>
+      <div class="card">${txTable(data.transactions)}${pager(data.total, data.page, data.pageSize, (p) => { txState.page = p; transactions(); })}</div>`);
+    for (const k of ['type', 'method', 'employee', 'from', 'to']) {
+      const el = document.getElementById('f_' + k); el.value = txState[k];
+      el.onchange = () => { txState = { ...txState, [k]: el.value, page: 1 }; transactions(); };
+    }
+    const v = document.getElementById('f_voided'); v.checked = txState.voided === '1';
+    v.onchange = () => { txState = { ...txState, voided: v.checked ? '1' : '', page: 1 }; transactions(); };
+    bindVoid(transactions);
+  }
+
+  // ---------- rewards & services ----------
+  async function catalog(kind) {
+    const isRewards = kind === 'rewards';
+    const { items } = await api('/admin/' + kind);
+    set(html`<div class="row between"><h1>${isRewards ? 'Rewards' : 'Wash packages'}</h1>${isOwner() ? html`<button class="btn btn-primary" data-new>+ Add ${isRewards ? 'reward' : 'package'}</button>` : ''}</div>
+      ${ownerNote()}
+      <p class="muted">${isRewards ? 'What customers can redeem their points for. Turning a reward off hides it but keeps its history.' : 'What cashiers pick when adding points. The points value is what the customer earns for that wash.'}</p>
+      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th>${isRewards ? html`<th>Type</th><th>Cost</th>` : html`<th>Price</th><th>Earns</th>`}<th>Order</th><th>Status</th><th></th></tr></thead>
+      <tbody>${items.map((it) => html`<tr><td><b>${isRewards ? (REWARD_ICON[it.kind] || '') + ' ' : ''}${it.name}</b><div class="small muted">${it.description}</div></td>
+        ${isRewards ? html`<td><span class="badge">${it.kind.replace('_', ' ')}</span></td><td><b>${fmt.num(it.points_cost)}</b> pts</td>` : html`<td>${fmt.money(it.price_cents)}</td><td class="pts-pos">+${it.points} pts</td>`}
+        <td>${it.sort_order}</td><td>${it.active ? html`<span class="badge ok">Active</span>` : html`<span class="badge">Off</span>`}</td>
+        <td>${isOwner() ? html`<button class="btn btn-ghost btn-sm" data-edit="${it.id}">Edit</button>` : ''}</td></tr>`)}</tbody></table></div></div>`);
+    const form = (it = {}) => modal({
+      title: (it.id ? 'Edit ' : 'New ') + (isRewards ? 'reward' : 'wash package'),
+      fields: [
+        { name: 'name', label: 'Name', value: it.name, required: true },
+        { name: 'description', label: 'Description', value: it.description },
+        ...(isRewards ? [
+          { name: 'kind', label: 'Type', type: 'select', value: it.kind || 'free_wash', options: [{ value: 'free_wash', label: 'Free wash' }, { value: 'discount', label: 'Discount' }, { value: 'service', label: 'Service / upgrade' }, { value: 'other', label: 'Other' }] },
+          { name: 'pointsCost', label: 'Points needed', type: 'number', value: it.points_cost, required: true, attrs: 'min="1"' },
+        ] : [
+          { name: 'price', label: 'Price ($)', type: 'number', value: it.price_cents != null ? (it.price_cents / 100).toFixed(2) : '', attrs: 'min="0" step="0.01"' },
+          { name: 'points', label: 'Points earned', type: 'number', value: it.points, required: true, attrs: 'min="0"' },
+        ]),
+        { name: 'sortOrder', label: 'Display order', type: 'number', value: it.sort_order ?? 0 },
+        { name: 'active', label: 'Active (visible to customers and cashiers)', type: 'checkbox', value: it.id ? !!it.active : true },
+      ],
+      onSubmit: (v) => {
+        const body = { ...v, sortOrder: Number(v.sortOrder || 0) };
+        if (isRewards) body.pointsCost = Number(v.pointsCost);
+        else { body.priceCents = Math.round(Number(v.price || 0) * 100); body.points = Number(v.points); delete body.price; }
+        return api(`/admin/${kind}${it.id ? '/' + it.id : ''}`, { method: it.id ? 'PATCH' : 'POST', body });
+      },
+    }).then((out) => { if (out) { toast('Saved', 'ok'); catalog(kind); } });
+    main.querySelector('[data-new]')?.addEventListener('click', () => form());
+    main.querySelector('tbody').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-edit]'); if (b) form(items.find((x) => x.id === Number(b.dataset.edit)));
+    });
+  }
+
+  // ---------- employees ----------
+  async function employees() {
+    const { employees: list } = await api('/admin/employees');
+    set(html`<div class="row between"><h1>Employees</h1>${isOwner() ? html`<button class="btn btn-primary" data-new>+ Add employee</button>` : ''}</div>
+      ${ownerNote()}
+      <p class="muted">Only signed-in employees can add or redeem points. <b>Cashiers</b> use the register and must scan a live QR code. <b>Managers</b> can also look up members by phone, adjust points, void transactions and view reports. <b>Owners</b> control everything, including employees, rewards and settings.</p>
+      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Washes (30d)</th><th>Redemptions (30d)</th><th>Manual (30d)</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
+      <tbody>${list.map((e) => html`<tr><td><b>${e.name}</b><div class="small muted">${e.email}</div></td><td><span class="badge ${raw(e.role === 'owner' ? 'dark' : '')}">${e.role}</span></td>
+        <td>${e.earns30}</td><td>${e.redeems30}</td><td>${e.manual30 ? html`<span class="badge warn">${e.manual30}</span>` : '0'}</td>
+        <td class="nowrap">${fmt.dateTime(e.lastLoginAt)}</td><td>${e.active ? html`<span class="badge ok">Active</span>` : html`<span class="badge danger">Deactivated</span>`}</td>
+        <td>${isOwner() ? html`<button class="btn btn-ghost btn-sm" data-edit="${e.id}">Edit</button>` : ''}</td></tr>`)}</tbody></table></div></div>`);
+    const roles = [{ value: 'cashier', label: 'Cashier' }, { value: 'manager', label: 'Manager' }, { value: 'owner', label: 'Owner' }];
+    main.querySelector('[data-new]')?.addEventListener('click', () => modal({
+      title: 'Add employee', submitLabel: 'Create account',
+      fields: [
+        { name: 'firstName', label: 'First name', required: true }, { name: 'lastName', label: 'Last name' },
+        { name: 'email', label: 'Email (used to sign in)', type: 'email', required: true },
+        { name: 'phone', label: 'Phone', hint: 'Used to stop employees from adding points to their own rewards account.' },
+        { name: 'role', label: 'Role', type: 'select', value: 'cashier', options: roles },
+        { name: 'password', label: 'Temporary password', type: 'text', hint: 'At least 8 characters with a letter and a number.' },
+      ],
+      onSubmit: (v) => api('/admin/employees', { method: 'POST', body: v }),
+    }).then((out) => { if (out) { toast('Employee added', 'ok'); employees(); } }));
+    main.querySelector('tbody').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-edit]'); if (!b) return;
+      const e = list.find((x) => x.id === Number(b.dataset.edit));
+      modal({
+        title: 'Edit ' + e.name,
+        fields: [
+          { name: 'firstName', label: 'First name', value: e.firstName }, { name: 'lastName', label: 'Last name', value: e.lastName },
+          { name: 'phone', label: 'Phone', value: fmt.phone(e.phone) },
+          { name: 'role', label: 'Role', type: 'select', value: e.role, options: roles },
+          { name: 'password', label: 'New password (leave blank to keep)', type: 'text' },
+          { name: 'active', label: 'Active (can sign in)', type: 'checkbox', value: e.active },
+        ],
+        onSubmit: (v) => { const body = { ...v }; if (!body.password) delete body.password; return api('/admin/employees/' + e.id, { method: 'PATCH', body }); },
+      }).then((out) => { if (out) { toast('Saved', 'ok'); employees(); } });
+    });
+  }
+
+  // ---------- settings ----------
+  async function settings() {
+    const { settings: s } = await api('/admin/settings');
+    const dis = raw(isOwner() ? '' : 'disabled');
+    set(html`<h1>Settings</h1>${ownerNote()}
+      <form id="sform" class="grid grid-2">
+        <div class="card"><h2>Business</h2>
+          <div class="field"><label>Business name</label><input name="business_name" value="${s.business_name}" ${dis}></div>
+          <div class="field"><label>Program name</label><input name="program_name" value="${s.program_name}" ${dis}></div>
+          <div class="field"><label>Phone</label><input name="business_phone" value="${s.business_phone}" ${dis}></div>
+          <div class="field"><label>Address</label><input name="business_address" value="${s.business_address}" ${dis}></div>
+          <div class="field"><label>Website</label><input name="business_website" value="${s.business_website}" ${dis}></div>
+        </div>
+        <div class="card"><h2>Points</h2>
+          <div class="field"><label>Sign-up bonus points</label><input type="number" min="0" name="signup_bonus" value="${s.signup_bonus}" ${dis}></div>
+          <div class="alert ok">✓ Points never expire. Customers keep their points until they use them.</div>
+          <p class="hint">Points per wash are set on the <a href="#services">Wash packages</a> page. Rewards are on the <a href="#rewards">Rewards</a> page.</p>
+        </div>
+        <div class="card"><h2>Fraud prevention</h2>
+          <div class="field"><label>Minutes between earns for the same customer</label><input type="number" min="0" name="earn_cooldown_minutes" value="${s.earn_cooldown_minutes}" ${dis}><div class="hint">Stops the same code being scanned twice for one wash. 0 = off.</div></div>
+          <div class="field"><label>Max washes earning points per customer per day</label><input type="number" min="0" name="max_earns_per_day" value="${s.max_earns_per_day}" ${dis}><div class="hint">0 = no limit.</div></div>
+          <div class="field"><label>QR code lifetime (seconds)</label><input type="number" min="60" max="3600" name="qr_ttl_seconds" value="${s.qr_ttl_seconds}" ${dis}><div class="hint">Codes refresh automatically on the customer's phone and work only once, so screenshots can't be reused.</div></div>
+          <div class="field"><label>Largest adjustment a manager can make (points)</label><input type="number" min="0" name="max_manual_adjust" value="${s.max_manual_adjust}" ${dis}><div class="hint">Owners have no limit. 0 = no limit.</div></div>
+          <div class="field"><label class="check"><input type="checkbox" name="cashier_manual_entry" ${raw(s.cashier_manual_entry === '1' ? 'checked' : '')} ${dis}> <span>Let cashiers add points by phone lookup (without a QR scan)</span></label><div class="hint">Off is safest: only managers can then add points without a live QR code. Cashiers can never redeem without one.</div></div>
+        </div>
+        ${isOwner() ? html`<div class="card"><h2>Save</h2><p class="muted small">Changes apply immediately and are recorded in the audit log.</p><button class="btn btn-primary btn-block" type="submit">Save settings</button></div>` : ''}
+      </form>`);
+    document.getElementById('sform').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target; const body = {};
+      for (const el of f.elements) if (el.name) body[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+      try { await api('/admin/settings', { method: 'PUT', body }); toast('Settings saved', 'ok'); } catch (ex) { toast(ex.message, 'error'); }
+    });
+  }
+
+  // ---------- audit ----------
+  async function audit(pageArg) {
+    const page = Number(pageArg) || 1;
+    const { entries } = await api('/admin/audit?page=' + page);
+    set(html`<h1>Audit log</h1><p class="muted">Every sign-in by staff, points change, void, export and settings change is recorded here and cannot be edited.</p>
+      <div class="card"><div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Customer / target</th><th>Details</th><th>IP</th></tr></thead>
+      <tbody>${entries.map((a) => html`<tr><td class="nowrap">${fmt.dateTime(a.createdAt)}</td><td>${a.actorName || '—'} ${a.actorRole ? html`<span class="badge">${a.actorRole}</span>` : ''}</td>
+        <td><b>${a.action}</b></td><td>${a.targetName || ''}</td><td><code class="json">${Object.keys(a.details).length ? JSON.stringify(a.details) : ''}</code></td><td class="small muted">${a.ip || ''}</td></tr>`)}</tbody></table></div>
+      <div class="pager"><a class="btn btn-ghost btn-sm ${raw(page <= 1 ? 'hidden' : '')}" href="#audit/${page - 1}">‹ Newer</a>${entries.length === 100 ? html`<a class="btn btn-ghost btn-sm" href="#audit/${page + 1}">Older ›</a>` : ''}</div></div>`);
+  }
+
+  // ---------- init ----------
+  (async () => {
+    me = (await api('/auth/me')).user;
+    document.getElementById('who').textContent = me.name + ' · ' + me.role;
+    route();
+  })().catch((e) => set(html`<div class="alert danger">${e.message}</div>`));
+})();

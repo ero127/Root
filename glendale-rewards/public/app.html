@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0b1f3a"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/styles.css"><title>My Rewards | Glendale Clean Rewards</title></head><body>
+<header class="site-header"><div class="inner"><a class="brand" href="/"><img src="/img/logo.svg" alt=""><span class="name">Glendale Car Wash<small>Clean Rewards</small></span></a><nav><a href="#" data-logout>Sign out</a></nav></div></header>
+<div class="stripe"></div>
+<main class="app-shell">
+  <div class="alert ok hidden" id="welcome">🎉 Welcome to Clean Rewards! Your bonus points are already in your account.</div>
+
+  <section data-tab="home">
+    <div class="points-card">
+      <div class="row between"><div class="label">Points balance</div><div class="small" id="hello"></div></div>
+      <div class="big" id="balance">–</div>
+      <div class="member" id="memberNo"></div>
+      <div id="nextWrap">
+        <div class="progress"><div id="progressBar"></div></div>
+        <div class="small" id="nextText"></div>
+      </div>
+      <button class="btn btn-sun btn-block btn-lg show-qr" data-show-qr>▦ Show my QR code</button>
+    </div>
+    <div class="stat-chips">
+      <div class="stat-chip"><b id="visits">–</b><span>Washes</span></div>
+      <div class="stat-chip"><b id="lifetime">–</b><span>Points earned</span></div>
+      <div class="stat-chip"><b id="redeemed">–</b><span>Rewards used</span></div>
+    </div>
+    <div class="card" id="readyCard"><h2>Ready to redeem</h2><div id="readyList"></div></div>
+    <div class="card"><div class="row between"><h2>Recent activity</h2><button class="btn btn-ghost btn-sm" data-goto="history">See all</button></div><div id="recentList"></div></div>
+    <div class="card"><h2>Points never expire</h2><p class="muted small">Your points stay yours until you use them. Nothing resets at the end of the year.</p></div>
+  </section>
+
+  <section data-tab="rewards" class="hidden">
+    <div class="card"><h2>Rewards</h2><p class="muted small">Choose a reward, then show the code to the cashier. Points are only used once the cashier confirms.</p><div id="rewardsList"></div></div>
+    <div class="card"><h2>How to earn</h2><div id="earnList"></div></div>
+  </section>
+
+  <section data-tab="history" class="hidden">
+    <div class="card"><h2>Visit &amp; points history</h2><div id="historyList"></div>
+      <div class="center"><button class="btn btn-ghost btn-sm hidden" id="moreHistory">Load more</button></div></div>
+  </section>
+
+  <section data-tab="account" class="hidden">
+    <div class="card"><h2>My details</h2>
+      <form id="profileForm">
+        <div class="form-error hidden"></div>
+        <div class="two"><div class="field"><label for="pf_first">First name</label><input id="pf_first" required></div>
+        <div class="field"><label for="pf_last">Last name</label><input id="pf_last" required></div></div>
+        <div class="field"><label for="pf_email">Email</label><input id="pf_email" disabled><div class="hint">To change your email, ask a manager at the counter.</div></div>
+        <div class="field"><label for="pf_phone">Mobile phone</label><input id="pf_phone" type="tel" required></div>
+        <div class="field"><label class="check"><input type="checkbox" id="pf_marketing"> <span>Send me deals and bonus-point offers</span></label></div>
+        <button class="btn btn-primary" type="submit">Save changes</button>
+      </form>
+    </div>
+    <div class="card"><h2>Password</h2><button class="btn btn-ghost" id="changePw">Change password</button></div>
+    <div class="card"><h2>Member since</h2><p id="memberSince" class="muted"></p><a href="/terms" class="small">Program terms</a></div>
+    <button class="btn btn-ghost btn-block" data-logout>Sign out</button>
+  </section>
+</main>
+
+<nav class="tabbar" aria-label="Main"><div class="inner">
+  <button data-goto="home" class="active"><span class="ico">🏠</span>Home</button>
+  <button data-show-qr class="qr-tab"><span class="ico">▦</span>My code</button>
+  <button data-goto="rewards"><span class="ico">🎁</span>Rewards</button>
+  <button data-goto="account"><span class="ico">👤</span>Account</button>
+</div></nav>
+
+<div class="qr-screen hidden" id="qrScreen" role="dialog" aria-modal="true" aria-label="Your rewards QR code">
+  <button class="btn btn-light btn-sm close" id="qrClose">✕ Close</button>
+  <div class="reward-banner hidden" id="qrReward"></div>
+  <div class="qr-box" id="qrBox"><span class="muted">Loading…</span></div>
+  <div class="who" id="qrName"></div>
+  <div class="member" id="qrMember"></div>
+  <div class="timer" id="qrTimer"></div>
+  <p class="small" id="qrHint">Show this code to the cashier when you pay. Turn up your screen brightness for faster scanning.</p>
+</div>
+<script src="/js/common.js"></script><script src="/js/app.js"></script>
+</body></html>
