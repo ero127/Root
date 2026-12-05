@@ -57,6 +57,8 @@ The repository includes `render.yaml`, so Render sets everything up from it.
 7. Print the counter sign: Admin → **Print counter sign** (`/sign`). It has a QR code that opens the sign-up page.
 8. Backups: Render snapshots the disk daily. For an extra copy, download `rewards.db` from the Render shell now and then.
 
+**Free alternative:** run it on an Oracle Cloud Always Free server for $0/month. Step-by-step guide and setup script: [`deploy/oracle/README.md`](deploy/oracle/README.md).
+
 Any other Node host with a persistent disk and HTTPS works the same way (`npm ci`, `npm start`, `NODE_ENV=production`, `TRUST_PROXY=1`, `DATA_DIR` on the disk).
 
 ### Phone wallet cards (optional)
