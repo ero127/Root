@@ -4,6 +4,8 @@ const express = require('express');
 const QRCode = require('qrcode');
 const sec = require('./security');
 const { now } = require('./db');
+const { createLedger } = require('./stamps');
+const { createWallet } = require('./wallet');
 
 const ROLE_RANK = { customer: 0, cashier: 1, manager: 2, owner: 3 };
 const STAFF_ROLES = ['cashier', 'manager', 'owner'];
@@ -58,8 +60,9 @@ function startOfToday() {
 }
 const fullName = (u) => [u.first_name, u.last_name].filter(Boolean).join(' ');
 
-function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) {
+function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, publicUrl = null, walletEnv = process.env, log = console }) {
   const app = express();
+  const ledger = createLedger(db);
   app.disable('x-powered-by');
   if (trustProxy) app.set('trust proxy', 1);
 
@@ -134,6 +137,36 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       rewardId: free.id, rewardName: free.name, rewardCost: free.points_cost,
     };
   }
+  // ---------- phone wallet cards ----------
+  const baseUrl = (publicUrl || '').replace(/\/$/, '');
+  function describeForWallet(user) {
+    const st = db.getSettings();
+    const card = stampCard(user.points_balance);
+    const sum = ledger.summary(user.id);
+    const paid = card ? card.boxes - 1 : 9;
+    const free = card ? card.freeReady : 0;
+    const onCard = card ? (free ? paid : card.filled) : user.points_balance;
+    const toGo = card && !free ? paid - card.filled : 0;
+    const exp = sum.nextExpiry ? `${sum.nextExpiry.count} stamp${sum.nextExpiry.count === 1 ? '' : 's'} expire${sum.nextExpiry.count === 1 ? 's' : ''} ${new Date(sum.nextExpiry.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : 'None';
+    return {
+      businessName: st.business_name, programName: st.program_name, name: fullName(user),
+      memberDisplay: String(user.member_number).replace(/(\d{4})(\d{4})(\d{2})/, '$1 $2 $3'),
+      walletCode: sec.createWalletToken(qrSecret, { memberNumber: user.member_number, qrVersion: user.qr_version }),
+      walletAuth: sec.walletAuthToken(qrSecret, user.member_number),
+      stamps: user.points_balance, freeReady: free, paidStamps: paid,
+      headerValue: `${onCard}/${paid}`,
+      primaryLabel: free ? 'FREE WASH READY' : 'NEXT FREE WASH',
+      primaryValue: free ? (card.rewardName || 'Free wash') : `${toGo} stamp${toGo === 1 ? '' : 's'} to go`,
+      nextExpiry: exp,
+      expiryRule: st.stamp_expiry_months && st.stamp_expiry_months !== '0'
+        ? `Each stamp is good for ${st.stamp_expiry_months} months from the day you earn it.` : 'Stamps never expire.',
+      rewardShort: card ? card.rewardName.replace(/^Free\s+/i, '').toLowerCase() : 'regular wash',
+      appUrl: baseUrl + '/app', termsUrl: baseUrl + '/terms',
+      locations: activeLocations().map(locationView),
+    };
+  }
+  const wallet = createWallet({ db, env: walletEnv, publicUrl: baseUrl, describe: describeForWallet, log });
+
   const activeServices = () => db.prepare('SELECT * FROM services WHERE active = 1 ORDER BY sort_order, price_cents').all();
 
   function publicUser(u) {
@@ -187,6 +220,16 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
   // Resolve who the staff member is acting on: a live QR code, or (if allowed) a manual lookup.
   function resolveTarget(req, { manualMinRole = 'manager' } = {}) {
     const { code, customerId } = req.body || {};
+    const fresh = (c) => { db.tx(() => ledger.expireDue(c.id)); return db.prepare('SELECT * FROM users WHERE id = ?').get(c.id); };
+    if (typeof code === 'string' && code.trim().startsWith('GCW2.')) {
+      const parsed = sec.parseWalletToken(qrSecret, code);
+      if (parsed.error) fail(400, parsed.error);
+      const c = db.prepare("SELECT * FROM users WHERE member_number = ? AND role = 'customer'").get(parsed.memberNumber);
+      if (!c) fail(404, 'No rewards member matches this card.');
+      if (!c.active) fail(403, 'This rewards account is disabled. Please see a manager.');
+      if (c.qr_version !== parsed.qrVersion) fail(400, 'This wallet card was replaced. Ask the customer to open their rewards page.');
+      return { customer: fresh(c), nonce: null, method: 'wallet', requestedRewardId: null };
+    }
     if (code) {
       const parsed = sec.parseQrToken(qrSecret, code, db.settingInt('qr_ttl_seconds') || 300);
       if (parsed.error) fail(400, parsed.error);
@@ -197,7 +240,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       if (db.prepare('SELECT 1 FROM used_qr_nonces WHERE nonce = ?').get(parsed.nonce)) {
         fail(409, 'This QR code was already used. Ask the customer to show a fresh code.');
       }
-      return { customer: c, nonce: parsed.nonce, method: 'qr', requestedRewardId: parsed.rewardId };
+      return { customer: fresh(c), nonce: parsed.nonce, method: 'qr', requestedRewardId: parsed.rewardId };
     }
     if (customerId != null) {
       const manualAllowed = ROLE_RANK[req.user.role] >= ROLE_RANK[manualMinRole] ||
@@ -205,7 +248,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       if (!manualAllowed) fail(403, 'Manual lookups need a manager. Please scan the customer\'s QR code.');
       const c = loadCustomer(int(customerId, { min: 1, label: 'Customer' }));
       if (!c.active) fail(403, 'This rewards account is disabled.');
-      return { customer: c, nonce: null, method: 'manual', requestedRewardId: null };
+      return { customer: fresh(c), nonce: null, method: 'manual', requestedRewardId: null };
     }
     fail(400, 'Scan the customer\'s QR code first.');
   }
@@ -247,6 +290,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       rewards,
       services: activeServices().map((s) => ({ id: s.id, name: s.name, priceCents: s.price_cents})),
       earnBlockedReason,
+      nextExpiry: ledger.summary(c.id).nextExpiry,
     };
   }
 
@@ -277,9 +321,9 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
         .run(em, ph, firstName, lastName, sec.hashPassword(b.password), member, b.marketingOptIn ? 1 : 0, t, t, t);
       const bonus = db.settingInt('signup_bonus');
       if (bonus > 0) {
-        db.prepare('UPDATE users SET points_balance = points_balance + ?, lifetime_points = lifetime_points + ? WHERE id = ?').run(bonus, bonus, id);
-        db.prepare(`INSERT INTO transactions (customer_id, type, points, description, method, created_at)
+        const { lastInsertRowid: txId } = db.prepare(`INSERT INTO transactions (customer_id, type, points, description, method, created_at)
           VALUES (?, 'bonus', ?, 'Welcome bonus', 'system', ?)`).run(id, bonus, t);
+        ledger.add(Number(id), bonus, Number(txId), t);
       }
       db.audit(id, 'customer.signup', id, {}, req.ip);
       return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -325,11 +369,18 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     res.json({ user: publicUser(req.user) });
   });
 
+  // QR code for the counter sign: links to this site's sign-up page.
+  api.get('/public/signup-qr', async (req, res) => {
+    const url = `${req.protocol}://${req.get('host')}/signup`;
+    const svg = await QRCode.toString(url, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: '#10284a', light: '#ffffff' } });
+    res.json({ url, svg });
+  });
+
   api.get('/public/program', (req, res) => {
     const s = db.getSettings();
     res.json({
       businessName: s.business_name, programName: s.program_name, website: s.business_website,
-      signupBonus: parseInt(s.signup_bonus, 10) || 0, pointsExpire: false,
+      signupBonus: parseInt(s.signup_bonus, 10) || 0, stampExpiryMonths: parseInt(s.stamp_expiry_months, 10) || 0,
       locations: activeLocations().map(locationView), stampCard: stampCard(0),
       services: activeServices().map((x) => ({ name: x.name, priceCents: x.price_cents })),
       rewards: activeRewards().map((r) => ({ name: r.name, description: r.description, pointsCost: r.points_cost, kind: r.kind })),
@@ -338,7 +389,9 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
 
   // ---------- API: customer ----------
   api.get('/me/dashboard', requireCustomer, (req, res) => {
-    const u = req.user;
+    const lost = db.tx(() => ledger.expireDue(req.user.id));
+    if (lost.length) wallet.sync(req.user.id);
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
     const rewards = activeRewards().map((r) => rewardView(r, u.points_balance));
     const next = rewards.find((r) => !r.available) || null;
     const prevCost = next ? Math.max(0, ...rewards.filter((r) => r.pointsCost < next.pointsCost).map((r) => r.pointsCost)) : 0;
@@ -352,8 +405,26 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       locations: activeLocations().map(locationView),
       services: activeServices().map((s) => ({ name: s.name, priceCents: s.price_cents })),
       recent: recent.map(({ employeeId, employeeName, ...rest }) => rest),
-      program: { name: db.setting('program_name'), pointsExpire: false },
+      program: { name: db.setting('program_name'), stampExpiryMonths: db.settingInt('stamp_expiry_months') },
+      stampDates: ledger.summary(u.id),
+      wallet: { apple: wallet.apple.enabled, google: wallet.google.enabled },
     });
+  });
+
+  // Phone wallet cards (no app to download: the pass opens in Apple Wallet / Google Wallet).
+  api.get('/me/wallet/apple', requireCustomer, (req, res) => {
+    if (!wallet.apple.enabled) fail(404, 'Apple Wallet cards are not set up yet.');
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    res.set('Content-Type', 'application/vnd.apple.pkpass');
+    res.set('Content-Disposition', 'attachment; filename="classic-rewards.pkpass"');
+    res.set('Cache-Control', 'no-store');
+    res.send(wallet.applePass(u));
+  });
+  api.get('/me/wallet/google', requireCustomer, (req, res) => {
+    if (!wallet.google.enabled) fail(404, 'Google Wallet cards are not set up yet.');
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    res.set('Cache-Control', 'no-store');
+    res.redirect(302, wallet.googleSaveUrl(u));
   });
 
   api.get('/me/transactions', requireCustomer, (req, res) => {
@@ -391,6 +462,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     }
     db.prepare('UPDATE users SET first_name = ?, last_name = ?, phone = ?, marketing_opt_in = ?, updated_at = ? WHERE id = ?')
       .run(firstName, lastName, ph, b.marketingOptIn ? 1 : 0, now(), req.user.id);
+    wallet.sync(req.user.id);
     res.json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id)) });
   });
 
@@ -460,14 +532,14 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       if (view.earnBlockedReason) fail(429, view.earnBlockedReason);
       burnNonce(target.nonce);
       const t = now();
-      db.prepare('UPDATE users SET points_balance = points_balance + ?, lifetime_points = lifetime_points + ?, updated_at = ? WHERE id = ?')
-        .run(STAMPS_PER_VISIT, STAMPS_PER_VISIT, t, c.id);
       const { lastInsertRowid } = db.prepare(`INSERT INTO transactions
         (customer_id, employee_id, type, points, service_id, location_id, description, amount_cents, method, created_at)
         VALUES (?,?,'earn',?,?,?,?,?,?,?)`).run(c.id, req.user.id, STAMPS_PER_VISIT, svc.id, locationId, svc.name, svc.price_cents || null, target.method, t);
+      ledger.add(c.id, STAMPS_PER_VISIT, Number(lastInsertRowid), t);
       db.audit(req.user.id, 'points.earn', c.id, { txId: Number(lastInsertRowid), stamps: STAMPS_PER_VISIT, method: target.method }, req.ip);
       return { txId: Number(lastInsertRowid), stampsAdded: STAMPS_PER_VISIT, service: svc.name };
     });
+    wallet.sync(target.customer.id);
     const c = loadCustomer(target.customer.id);
     res.json({ ...result, ...staffCustomerView(c, null) });
   });
@@ -476,6 +548,9 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     // Redemptions without a live QR code always require a manager.
     const target = resolveTarget(req, { manualMinRole: 'manager' });
     if (target.method === 'manual' && ROLE_RANK[req.user.role] < ROLE_RANK.manager) fail(403, 'Redeeming without a QR code needs a manager.');
+    if (target.method === 'wallet' && ROLE_RANK[req.user.role] < ROLE_RANK.manager) {
+      fail(403, 'A free wash needs the live code from the customer\'s rewards page (the wallet card only adds stamps). They can tap "Open your rewards page" on the back of the wallet card.');
+    }
     const rewardId = int(req.body.rewardId, { min: 1, label: 'Reward' });
     const locationId = pickLocation(req.body.locationId);
     const result = db.tx(() => {
@@ -486,13 +561,14 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
       if (c.points_balance < r.points_cost) fail(400, `Not enough stamps. ${c.first_name} needs ${r.points_cost - c.points_balance} more.`);
       burnNonce(target.nonce);
       const t = now();
-      db.prepare('UPDATE users SET points_balance = points_balance - ?, updated_at = ? WHERE id = ?').run(r.points_cost, t, c.id);
       const { lastInsertRowid } = db.prepare(`INSERT INTO transactions
         (customer_id, employee_id, type, points, reward_id, location_id, description, method, created_at)
         VALUES (?,?,'redeem',?,?,?,?,?,?)`).run(c.id, req.user.id, -r.points_cost, r.id, locationId, r.name, target.method, t);
+      if (!ledger.use(c.id, r.points_cost, Number(lastInsertRowid), t)) fail(400, 'Not enough stamps.');
       db.audit(req.user.id, 'points.redeem', c.id, { txId: Number(lastInsertRowid), rewardId: r.id, points: -r.points_cost, method: target.method }, req.ip);
       return { txId: Number(lastInsertRowid), pointsUsed: r.points_cost, reward: r.name };
     });
+    wallet.sync(target.customer.id);
     const c = loadCustomer(target.customer.id);
     res.json({ ...result, ...staffCustomerView(c, null) });
   });
@@ -515,21 +591,19 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
         }
       }
       const c = db.prepare('SELECT * FROM users WHERE id = ?').get(t.customer_id);
-      if (c.points_balance - t.points < 0) {
-        fail(409, `Cannot void: the customer has already used this stamp (balance ${c.points_balance} stamps). Use a manual adjustment instead.`);
-      }
-      const lifetimeDelta = t.points > 0 ? -t.points : 0;
-      db.prepare('UPDATE users SET points_balance = points_balance - ?, lifetime_points = MAX(0, lifetime_points + ?), updated_at = ? WHERE id = ?')
-        .run(t.points, lifetimeDelta, now(), c.id);
+      const problem = ledger.reverse(t, now());
+      if (problem) fail(409, problem);
       db.prepare('UPDATE transactions SET voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?').run(now(), req.user.id, reason, t.id);
       db.audit(req.user.id, 'transaction.void', c.id, { txId: t.id, points: t.points, reason }, req.ip);
-      return { ok: true };
+      return { ok: true, customerId: c.id };
     });
   }
 
   staff.post('/transactions/:id/void', (req, res) => {
     const reason = str(req.body?.reason, { max: 300, required: true, label: 'Reason' });
-    res.json(voidTransaction(req, int(req.params.id, { min: 1 }), reason));
+    const out = voidTransaction(req, int(req.params.id, { min: 1 }), reason);
+    wallet.sync(out.customerId);
+    res.json({ ok: true });
   });
 
   // ---------- API: admin ----------
@@ -588,7 +662,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
   admin.get('/customers/:id', (req, res) => {
     const c = loadCustomer(int(req.params.id, { min: 1 }));
     const txs = db.prepare(`${TX_SELECT} WHERE t.customer_id = ? ORDER BY t.created_at DESC LIMIT 200`).all(c.id).map(txView);
-    res.json({ customer: publicUser(c), stats: customerStats(c.id), transactions: txs });
+    res.json({ customer: publicUser(c), stats: customerStats(c.id), transactions: txs, stampDates: ledger.summary(c.id) });
   });
 
   admin.patch('/customers/:id', (req, res) => {
@@ -619,16 +693,18 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     const limit = db.settingInt('max_manual_adjust');
     if (req.user.role !== 'owner' && limit > 0 && Math.abs(points) > limit) fail(403, `Managers can adjust at most ${limit} stamps at a time. Ask the owner.`);
     db.tx(() => {
+      ledger.expireDue(c0.id);
       const c = db.prepare('SELECT * FROM users WHERE id = ?').get(c0.id);
       if (c.points_balance + points < 0) fail(400, `Balance cannot go below zero (current balance ${c.points_balance}).`);
       const t = now();
-      db.prepare('UPDATE users SET points_balance = points_balance + ?, lifetime_points = lifetime_points + ?, updated_at = ? WHERE id = ?')
-        .run(points, points > 0 ? points : 0, t, c.id);
       const desc = kind === 'legacy' ? `Paper card transfer (${stamps} stamp${stamps === 1 ? '' : 's'})` : (points > 0 ? 'Stamps added by staff' : 'Stamps removed by staff');
-      db.prepare(`INSERT INTO transactions (customer_id, employee_id, type, points, description, method, note, created_at)
+      const { lastInsertRowid: txId } = db.prepare(`INSERT INTO transactions (customer_id, employee_id, type, points, description, method, note, created_at)
         VALUES (?,?,?,?,?,'manual',?,?)`).run(c.id, req.user.id, kind, points, desc, reason, t);
+      if (points > 0) ledger.add(c.id, points, Number(txId), t);
+      else ledger.use(c.id, -points, Number(txId), t);
       db.audit(req.user.id, 'points.adjust', c.id, { points, reason, kind, stamps }, req.ip);
     });
+    wallet.sync(c0.id);
     res.json({ customer: publicUser(loadCustomer(c0.id)) });
   });
 
@@ -636,6 +712,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     const c = loadCustomer(int(req.params.id, { min: 1 }));
     db.prepare('UPDATE users SET qr_version = qr_version + 1, updated_at = ? WHERE id = ?').run(now(), c.id);
     db.audit(req.user.id, 'customer.revoke_qr', c.id, {}, req.ip);
+    wallet.sync(c.id);
     res.json({ ok: true });
   });
 
@@ -651,8 +728,8 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
   function txFilters(qs) {
     const where = [];
     const params = [];
-    if (qs.type && ['earn', 'redeem', 'adjust', 'bonus', 'legacy'].includes(qs.type)) { where.push('t.type = ?'); params.push(qs.type); }
-    if (qs.method && ['qr', 'manual', 'system'].includes(qs.method)) { where.push('t.method = ?'); params.push(qs.method); }
+    if (qs.type && ['earn', 'redeem', 'adjust', 'bonus', 'legacy', 'expire'].includes(qs.type)) { where.push('t.type = ?'); params.push(qs.type); }
+    if (qs.method && ['qr', 'wallet', 'manual', 'system'].includes(qs.method)) { where.push('t.method = ?'); params.push(qs.method); }
     if (qs.location) { where.push('t.location_id = ?'); params.push(parseInt(qs.location, 10) || 0); }
     if (qs.employee) { where.push('t.employee_id = ?'); params.push(parseInt(qs.employee, 10) || 0); }
     if (qs.voided === '1') where.push('t.voided_at IS NOT NULL');
@@ -691,7 +768,9 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
 
   admin.post('/transactions/:id/void', (req, res) => {
     const reason = str(req.body?.reason, { max: 300, required: true, label: 'Reason' });
-    res.json(voidTransaction(req, int(req.params.id, { min: 1 }), reason));
+    const out = voidTransaction(req, int(req.params.id, { min: 1 }), reason);
+    wallet.sync(out.customerId);
+    res.json({ ok: true });
   });
 
   // Employees
@@ -800,6 +879,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     business_name: (v) => str(v, { max: 80, required: true, label: 'Business name' }),
     business_website: (v) => { const s = str(v, { max: 200, label: 'Website' }); if (s && !/^https?:\/\//.test(s)) fail(400, 'Website must start with https://'); return s; },
     program_name: (v) => str(v, { max: 80, required: true, label: 'Program name' }),
+    stamp_expiry_months: (v) => String(int(v, { min: 0, max: 60, label: 'Stamp expiry (months)' })),
     signup_bonus: (v) => String(int(v, { min: 0, max: 20, label: 'Sign-up bonus' })),
     earn_cooldown_minutes: (v) => String(int(v, { min: 0, max: 1440, label: 'Cooldown' })),
     max_earns_per_day: (v) => String(int(v, { min: 0, max: 50, label: 'Max washes per day' })),
@@ -807,7 +887,10 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
     cashier_manual_entry: (v) => (v === true || v === '1' || v === 1 ? '1' : '0'),
     max_manual_adjust: (v) => String(int(v, { min: 0, max: 1000, label: 'Manager adjustment limit' })),
   };
-  admin.get('/settings', (req, res) => res.json({ settings: db.getSettings() }));
+  admin.get('/settings', (req, res) => res.json({
+    settings: db.getSettings(),
+    wallet: { apple: wallet.apple, google: wallet.google, publicUrl: baseUrl || null },
+  }));
   admin.put('/settings', ownerOnly, (req, res) => {
     const b = req.body || {};
     const changed = {};
@@ -834,6 +917,20 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
   api.use('/admin', admin);
   api.use((req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
+  app.use('/wallet', wallet.router);
+
+  // Stamps whose 12 months are up expire on their own, and wallet cards update.
+  function sweepExpired() {
+    try {
+      const ids = db.tx(() => ledger.expireDue());
+      ids.forEach((id) => wallet.sync(id));
+    } catch (e) { log.error('Stamp expiry sweep failed:', e.message); }
+  }
+  sweepExpired();
+  const sweepTimer = setInterval(sweepExpired, 60 * 60 * 1000);
+  sweepTimer.unref();
+  app.locals.ledger = ledger;
+  app.locals.wallet = wallet;
 
   // ---------- pages ----------
   const pub = path.join(__dirname, '..', 'public');
@@ -850,6 +947,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false }) 
   app.get('/login', (req, res) => (req.user ? res.redirect(302, homeFor(req.user)) : res.sendFile(path.join(pub, 'login.html'))));
   app.get('/signup', (req, res) => (req.user ? res.redirect(302, homeFor(req.user)) : res.sendFile(path.join(pub, 'signup.html'))));
   app.get('/terms', page('terms.html'));
+  app.get('/sign', guardPage((u) => ROLE_RANK[u.role] >= ROLE_RANK.manager, 'sign.html'));
   app.get('/app', guardPage((u) => u.role === 'customer', 'app.html'));
   app.get('/staff', guardPage((u) => ROLE_RANK[u.role] >= ROLE_RANK.cashier, 'staff.html'));
   app.get('/admin', guardPage((u) => ROLE_RANK[u.role] >= ROLE_RANK.manager, 'admin.html'));

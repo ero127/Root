@@ -1,0 +1,30 @@
+# Render Blueprint for Glendale Classic Car Wash: Classic Rewards.
+# In Render: New + > Blueprint > pick this repository. See glendale-rewards/README.md ("Going live").
+services:
+  - type: web
+    name: glendale-classic-rewards
+    runtime: node
+    rootDir: glendale-rewards
+    plan: starter            # a paid plan is needed for the persistent disk below
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/public/program
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: TZ
+        value: America/Los_Angeles
+      - key: DATA_DIR
+        value: /var/data
+      - key: OWNER_EMAIL       # the owner's sign-in email (asked when you create the Blueprint)
+        sync: false
+      - key: OWNER_PASSWORD    # the owner's first password, 8+ characters with a letter and a number
+        sync: false
+    disk:
+      name: rewards-data       # customers, stamps and the QR signing key live here
+      mountPath: /var/data
+      sizeGB: 1

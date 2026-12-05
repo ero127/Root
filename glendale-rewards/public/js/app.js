@@ -19,7 +19,7 @@
   });
 
   const txRow = (t) => html`<div class="history-item">
-    <div class="icon">${t.type === 'earn' ? '🚿' : t.type === 'redeem' ? '🎁' : '⭐'}</div>
+    <div class="icon">${t.type === 'earn' ? '🚿' : t.type === 'redeem' ? '🎁' : t.type === 'expire' ? '⏳' : '⭐'}</div>
     <div class="info"><b>${t.description || TX_LABEL[t.type]}</b><span class="small muted">${fmt.dateTime(t.createdAt)}${t.voided ? ' · reversed' : ''}</span></div>
     <div class="${raw(t.points >= 0 ? 'pts-pos' : 'pts-neg')} ${raw(t.voided ? 'muted' : '')}">${fmt.pts(t.points)}</div></div>`;
 
@@ -48,7 +48,7 @@
     const sc = data.stampCard;
     $('punchWrap').classList.toggle('hidden', !sc);
     if (sc) {
-      $('punch').innerHTML = String(punchCard(sc));
+      $('punch').innerHTML = String(punchCard(sc, data.stampDates?.stamps || []));
       applyPartials($('punch'));
       $('stampCount').textContent = sc.freeReady ? 'Card complete!' : `${sc.filled} of ${sc.boxes - 1} stamps`;
       const btn = $('freeReadyBtn');
@@ -56,6 +56,23 @@
       btn.textContent = sc.freeReady > 1 ? `🎉 ${sc.freeReady} free washes ready · Redeem one` : `🎉 Your ${sc.rewardName} is ready · Redeem`;
       btn.dataset.redeem = sc.rewardId;
     }
+    const ne = data.stampDates?.nextExpiry;
+    const soon = ne && ne.at - Date.now() < 60 * 24 * 60 * 60 * 1000;
+    $('expiryLine').classList.toggle('hidden', !ne);
+    if (ne) $('expiryLine').textContent = `${soon ? '⏳ ' : ''}${fmt.stamps(ne.count)} ${ne.count === 1 ? 'expires' : 'expire'} on ${fmt.date(ne.at)}${soon ? '. Come in before then!' : ''}`;
+    const months = data.program.stampExpiryMonths;
+    $('expiryRule').textContent = months
+      ? `Each stamp is good for ${months} months from the day you earn it. No more losing the whole card at the end of the year: only a stamp you haven't used in ${months} months goes away. When you use a free wash, your oldest stamps are used first.`
+      : 'Your stamps never expire. They stay yours until you use them.';
+    const w = data.wallet || {};
+    const isApple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+    const isAndroid = /Android/.test(navigator.userAgent);
+    // Show the wallet that fits the phone; on a computer show whichever is set up.
+    const showApple = w.apple && !isAndroid;
+    const showGoogle = w.google && !(isApple && w.apple);
+    $('appleWalletBtn').classList.toggle('hidden', !showApple);
+    $('googleWalletBtn').classList.toggle('hidden', !showGoogle);
+    $('walletCard').classList.toggle('hidden', !showApple && !showGoogle);
     $('locList').innerHTML = String(html`${(data.locations || []).map((l) => html`<div class="reward-item"><div class="icon">📍</div><div class="info"><b>${l.name}</b><span class="small muted">${l.address}</span></div>${l.phone ? html`<a class="btn btn-ghost btn-sm" href="tel:${l.phone.replace(/[^0-9+]/g, '')}">Call</a>` : ''}</div>`)}`);
     const ready = data.rewards.filter((r) => r.available);
     $('readyCard').classList.toggle('hidden', !ready.length);
@@ -67,6 +84,30 @@
     $('pf_phone').value = fmt.phone(u.phone); $('pf_marketing').checked = u.marketingOptIn;
     $('memberSince').textContent = fmt.date(u.createdAt) + ' · Member ' + fmt.member(u.memberNumber);
   }
+
+  // ---------- home screen (no app store, no download) ----------
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  let installEvent = null;
+  function showHomeCard() {
+    if (standalone || localStorage.getItem('gcw_home_dismissed')) return;
+    const android = /Android/.test(navigator.userAgent);
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    if (!android && !ios && !installEvent) return;
+    $('homeCard').classList.remove('hidden');
+    $('iosHow').classList.toggle('hidden', !ios);
+    $('androidHow').classList.toggle('hidden', !android || !!installEvent);
+    $('installBtn').classList.toggle('hidden', !installEvent);
+  }
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; showHomeCard(); });
+  $('installBtn').onclick = async () => {
+    if (!installEvent) return;
+    installEvent.prompt();
+    await installEvent.userChoice.catch(() => null);
+    installEvent = null;
+    $('homeCard').classList.add('hidden');
+  };
+  $('homeDismiss').onclick = () => { localStorage.setItem('gcw_home_dismissed', '1'); $('homeCard').classList.add('hidden'); };
+  showHomeCard();
 
   async function loadHistory(reset) {
     if (reset) { historyPage = 1; $('historyList').innerHTML = ''; }

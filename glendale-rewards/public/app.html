@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0b1f3a"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/css/styles.css"><title>My Rewards | Glendale Classic Rewards</title></head><body>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#10284a"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/img/apple-touch-icon.png"><meta name="apple-mobile-web-app-title" content="Classic Rewards"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="stylesheet" href="/css/styles.css"><title>My Rewards | Glendale Classic Rewards</title></head><body>
 <header class="site-header"><div class="inner"><a class="brand" href="/"><img src="/img/logo.svg" alt=""><span class="name">Glendale Classic Car Wash<small>Classic Rewards</small></span></a><nav><a href="#" data-logout>Sign out</a></nav></div></header>
 <div class="stripe"></div>
 <main class="app-shell">
@@ -18,7 +18,21 @@
     </div>
     <div class="punch-wrap" id="punchWrap"><div class="caption"><b>My punch card</b><span class="small muted" id="stampCount"></span></div>
       <div id="punch"></div>
+      <div class="expiry-line hidden" id="expiryLine"></div>
       <button class="btn btn-sun btn-block hidden" id="freeReadyBtn"></button></div>
+    <div class="card hidden" id="walletCard"><h2>Add your punch card to your phone</h2>
+      <p class="muted small">Keep your card in your phone's wallet, right next to your payment cards. Nothing to download, and it updates by itself every time you get a stamp.</p>
+      <div class="wallet-btns">
+        <a class="wallet-btn hidden" id="appleWalletBtn" href="/api/me/wallet/apple"><span><small>Add to</small>Apple Wallet</span></a>
+        <a class="wallet-btn google hidden" id="googleWalletBtn" href="/api/me/wallet/google"><span class="w-ico">▣</span><span><small>Add to</small>Google Wallet</span></a>
+      </div>
+      <p class="muted small">At the register, the cashier can scan the wallet card to add your stamp. To use a free wash, open this page and tap <b>Redeem</b>.</p></div>
+    <div class="card hidden" id="homeCard"><h2>Put this page on your home screen</h2>
+      <p class="muted small">Open your punch card with one tap, like an icon on your phone. It's this website, so there's nothing to download.</p>
+      <button class="btn btn-primary hidden" id="installBtn">Add to home screen</button>
+      <ol class="small howto" id="iosHow"><li>Tap the <b>Share</b> button <span aria-hidden="true">⎋</span> at the bottom of Safari</li><li>Choose <b>Add to Home Screen</b></li><li>Tap <b>Add</b></li></ol>
+      <ol class="small howto hidden" id="androidHow"><li>Tap the <b>⋮</b> menu in Chrome</li><li>Choose <b>Add to Home screen</b></li><li>Tap <b>Add</b></li></ol>
+      <button class="btn btn-ghost btn-sm" id="homeDismiss">Not now</button></div>
     <div class="stat-chips">
       <div class="stat-chip"><b id="visits">–</b><span>Washes</span></div>
       <div class="stat-chip"><b id="lifetime">–</b><span>Stamps earned</span></div>
@@ -26,7 +40,8 @@
     </div>
     <div class="card" id="readyCard"><h2>Ready to redeem</h2><div id="readyList"></div></div>
     <div class="card"><div class="row between"><h2>Recent activity</h2><button class="btn btn-ghost btn-sm" data-goto="history">See all</button></div><div id="recentList"></div></div>
-    <div class="card"><h2>Stamps never expire</h2><p class="muted small">Unlike the paper card, your stamps don't disappear if you don't use them within the year. They stay yours until you use them. Have an old paper card with stamps? Show it at the counter and we'll add them here.</p></div>
+    <div class="card"><h2>How long stamps last</h2><p class="muted small" id="expiryRule">Each stamp is good for 12 months from the day you earn it. No more losing the whole card at the end of the year: only a stamp you haven't used in 12 months goes away. When you use a free wash, your oldest stamps are used first.</p>
+      <p class="muted small">Have an old paper card with stamps? Show it at the counter and we'll add them here.</p></div>
     <div class="card"><h2>Use it at both locations</h2><div id="locList"></div></div>
   </section>
 

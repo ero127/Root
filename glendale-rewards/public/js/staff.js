@@ -116,7 +116,7 @@
       <div class="head">
         <div><h2>${c.name}</h2><div class="small muted">Member ${fmt.member(c.memberNumber)} · since ${fmt.date(c.memberSince)}</div>
           <div class="small muted">${fmt.num(c.totalVisits)} washes · last visit ${fmt.ago(c.lastVisitAt)}</div><div class="row">${methodBadge}</div></div>
-        <div class="center"><div class="balance">${fmt.num(c.points)}</div><div class="small muted">stamp${c.points === 1 ? '' : 's'}</div></div>
+        <div class="center"><div class="balance">${fmt.num(c.points)}</div><div class="small muted">stamp${c.points === 1 ? '' : 's'}</div>${c.nextExpiry ? html`<div class="small muted">${fmt.num(c.nextExpiry.count)} expire${c.nextExpiry.count === 1 ? 's' : ''} ${fmt.date(c.nextExpiry.at)}</div>` : ''}</div>
       </div>
       ${live ? html`
         ${v.requestedReward ? html`<div class="alert info">🎁 Customer chose <b>${v.requestedReward.name}</b> (${fmt.stamps(v.requestedReward.pointsCost)}). Confirm below.</div>` : ''}

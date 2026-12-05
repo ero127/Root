@@ -4,7 +4,9 @@
   "description": "Digital QR-code rewards and loyalty program for Glendale Car Wash",
   "private": true,
   "main": "server.js",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
@@ -14,6 +16,7 @@
   "dependencies": {
     "express": "^5.1.0",
     "jsqr": "^1.4.0",
+    "node-forge": "^1.4.4",
     "qrcode": "^1.5.4"
   }
 }

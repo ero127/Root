@@ -58,7 +58,7 @@
         ${kpi('Repeat customers', s.repeatRate90 + '%', 'Members with 2+ washes in 90 days')}
         ${kpi('Free washes redeemed', fmt.num(s.redemptions30), `${fmt.stamps(s.pointsRedeemed30)} used in 30 days`)}
         ${kpi('Stamps given', fmt.num(s.pointsIssued30), 'Last 30 days')}
-        ${kpi('Unused stamps', fmt.num(s.outstandingPoints), 'On customer cards (never expire)')}
+        ${kpi('Unused stamps', fmt.num(s.outstandingPoints), 'On customer cards (good 12 months each)')}
         ${kpi('Manual entries', fmt.num(s.manual30), 'Without QR scan, last 30 days')}
         ${kpi('Voided', fmt.num(s.voids30), 'Transactions undone, last 30 days')}
       </div>
@@ -100,8 +100,8 @@
         ${showCustomer ? html`<td><a href="#customer/${t.customerId}">${t.customerName}</a></td>` : ''}
         <td><span class="badge">${TX_LABEL[t.type]}</span></td><td>${t.description}${t.note ? html`<div class="small muted">${t.note}</div>` : ''}${t.voided ? html`<div class="small muted">Voided: ${t.voidReason}</div>` : ''}</td>
         <td class="${ptsCls(t.points)}">${fmt.pts(t.points)}</td><td>${t.employeeName || html`<span class="muted">System</span>`}</td>
-        <td>${t.method === 'manual' ? html`<span class="badge warn">manual</span>` : t.method === 'qr' ? html`<span class="badge ok">QR</span>` : ''}</td>
-        <td>${t.voided ? html`<span class="badge">voided</span>` : html`<button class="btn btn-ghost btn-sm" data-void="${t.id}">Void</button>`}</td></tr>`)}
+        <td>${t.method === 'manual' ? html`<span class="badge warn">manual</span>` : t.method === 'qr' ? html`<span class="badge ok">QR</span>` : t.method === 'wallet' ? html`<span class="badge ok">wallet</span>` : ''}</td>
+        <td>${t.voided ? html`<span class="badge">voided</span>` : t.type === 'expire' ? '' : html`<button class="btn btn-ghost btn-sm" data-void="${t.id}">Void</button>`}</td></tr>`)}
       ${txs.length ? '' : html`<tr><td colspan="9" class="muted">No transactions.</td></tr>`}</tbody></table></div>`;
   }
   // One delegated listener for every "Void" button; each page sets what to reload afterwards.
@@ -118,14 +118,15 @@
   });
 
   async function customer(id) {
-    const { customer: c, stats, transactions: txs } = await api('/admin/customers/' + id);
+    const { customer: c, stats, transactions: txs, stampDates } = await api('/admin/customers/' + id);
+    const ne = stampDates && stampDates.nextExpiry;
     set(html`<p><a href="#customers">‹ All customers</a></p>
       <div class="card"><div class="detail-head">
         <div><h1>${c.name} ${c.active ? '' : html`<span class="badge danger">Disabled</span>`}</h1>
           <dl class="kv"><dt>Member #</dt><dd>${fmt.member(c.memberNumber)}</dd><dt>Email</dt><dd>${c.email}</dd><dt>Phone</dt><dd>${fmt.phone(c.phone)}</dd>
           <dt>Joined</dt><dd>${fmt.date(c.createdAt)}</dd><dt>Last sign-in</dt><dd>${fmt.dateTime(c.lastLoginAt)}</dd><dt>Marketing</dt><dd>${c.marketingOptIn ? 'Opted in' : 'No'}</dd></dl></div>
         <div class="grid grid-3" id="cstats">
-          <div class="kpi"><div class="k">Stamps</div><div class="v">${fmt.num(c.points)}</div></div>
+          <div class="kpi"><div class="k">Stamps</div><div class="v">${fmt.num(c.points)}</div>${ne ? html`<div class="d">${fmt.num(ne.count)} expire${ne.count === 1 ? 's' : ''} ${fmt.date(ne.at)}</div>` : ''}</div>
           <div class="kpi"><div class="k">Washes</div><div class="v">${fmt.num(stats.totalVisits)}</div><div class="d">Last ${fmt.ago(stats.lastVisitAt)}</div></div>
           <div class="kpi"><div class="k">Free washes used</div><div class="v">${fmt.num(stats.rewardsRedeemed)}</div><div class="d">${fmt.stamps(c.lifetimePoints)} earned in total</div></div>
         </div></div>
@@ -198,7 +199,7 @@
     set(html`<div class="row between"><h1>Transactions</h1><a class="btn btn-ghost btn-sm" href="/api/admin/transactions.csv?${qs}" download>⬇ Export CSV</a></div>
       <div class="toolbar">
         <select id="f_type"><option value="">All types</option>${Object.entries(TX_LABEL).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select>
-        <select id="f_method"><option value="">Any method</option><option value="qr">QR scan</option><option value="manual">Manual</option><option value="system">System</option></select>
+        <select id="f_method"><option value="">Any method</option><option value="qr">QR scan</option><option value="wallet">Wallet card</option><option value="manual">Manual</option><option value="system">System</option></select>
         <select id="f_location"><option value="">All locations</option>${locs.items.map((l) => html`<option value="${l.id}">${l.name}</option>`)}</select>
         <select id="f_employee"><option value="">All employees</option>${emps.employees.map((e) => html`<option value="${e.id}">${e.name}</option>`)}</select>
         <input type="date" id="f_from" aria-label="From date"><input type="date" id="f_to" aria-label="To date">
@@ -322,7 +323,9 @@
 
   // ---------- settings ----------
   async function settings() {
-    const { settings: s } = await api('/admin/settings');
+    const { settings: s, wallet: w } = await api('/admin/settings');
+    const walletRow = (name, x, extra) => html`<div class="reward-item"><div class="icon">${x.enabled ? '✅' : '⚪'}</div><div class="info"><b>${name}</b>
+      <span class="small muted">${x.enabled ? (extra || 'On. Customers see the button on their rewards page.') : 'Off. Missing: ' + x.missing.join(', ')}</span></div></div>`;
     const dis = raw(isOwner() ? '' : 'disabled');
     set(html`<h1>Settings</h1>${ownerNote()}
       <form id="sform" class="grid grid-2">
@@ -335,7 +338,7 @@
         <div class="card"><h2>Stamps</h2>
           <div class="alert info">Every visit earns exactly <b>1 stamp</b>, whatever wash the customer buys.</div>
           <div class="field section-gap"><label>Free stamps for new members</label><input type="number" min="0" max="20" name="signup_bonus" value="${s.signup_bonus}" ${dis}><div class="hint">0 = none. Paper cards don't give one, so the default is 0.</div></div>
-          <div class="alert ok">✓ Stamps never expire. Customers keep them until they use them.</div>
+          <div class="field"><label>Each stamp expires after (months)</label><input type="number" min="0" max="60" name="stamp_expiry_months" value="${s.stamp_expiry_months}" ${dis}><div class="hint">Counted from the day each stamp is earned; free washes use the oldest stamps first. 0 = stamps never expire. A change applies to stamps earned from now on.</div></div>
           <p class="hint">How many stamps a free wash takes is set on the <a href="#rewards">Rewards</a> page.</p>
         </div>
         <div class="card"><h2>Fraud prevention</h2>
@@ -345,6 +348,10 @@
           <div class="field"><label>Largest adjustment a manager can make (stamps)</label><input type="number" min="0" name="max_manual_adjust" value="${s.max_manual_adjust}" ${dis}><div class="hint">Owners have no limit. 0 = no limit.</div></div>
           <div class="field"><label class="check"><input type="checkbox" name="cashier_manual_entry" ${raw(s.cashier_manual_entry === '1' ? 'checked' : '')} ${dis}> <span>Let cashiers add stamps by phone lookup (without a QR scan)</span></label><div class="hint">Off is safest: only managers can then add stamps without a live QR code. Cashiers can never redeem without one.</div></div>
         </div>
+        <div class="card"><h2>Phone wallet cards</h2>
+          ${walletRow('Apple Wallet', w.apple, w.apple.autoUpdate ? 'On. Cards update themselves when stamps change.' : 'On, but cards only update when re-added: set PUBLIC_URL to the https address.')}
+          ${walletRow('Google Wallet', w.google)}
+          <p class="hint">Set up with keys from Apple and Google (see the README, "Phone wallet cards"). Customers never download an app.</p></div>
         ${isOwner() ? html`<div class="card"><h2>Save</h2><p class="muted small">Changes apply immediately and are recorded in the audit log.</p><button class="btn btn-primary btn-block" type="submit">Save settings</button></div>` : ''}
       </form>`);
     document.getElementById('sform').addEventListener('submit', async (e) => {

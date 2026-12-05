@@ -1,0 +1,14 @@
+{
+  "name": "Glendale Classic Car Wash Rewards",
+  "short_name": "Classic Rewards",
+  "description": "Your Glendale Classic Car Wash punch card. Every 10th regular wash is free.",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#10284a",
+  "theme_color": "#10284a",
+  "icons": [
+    { "src": "/img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

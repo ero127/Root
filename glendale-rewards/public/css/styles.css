@@ -306,6 +306,7 @@ code.big-code { font-size: 1.5rem; font-weight: 800; letter-spacing: 1px; backgr
 .punch-card .box.stamped { background: #eaf4fd; border-color: var(--brand-blue); }
 .punch-card .box.stamped::after { content: ""; position: absolute; right: 8px; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #ff6b6b, var(--brand-red) 60%, var(--brand-red-dark)); box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+.punch-card .box .d { font-size: .66rem; color: var(--brand-navy-2); font-weight: 600; }
 .punch-card .box.half::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; background: rgba(47, 111, 192, .14); width: var(--p, 0%); }
 .punch-card .box.free { justify-content: center; padding-left: 0; font-weight: 900; font-size: 1.15rem; color: var(--card-band); letter-spacing: 1px; }
 .punch-card .box.free.ready { background: var(--brand-sun); color: var(--brand-navy); border-color: #d9ad00; animation: pop .3s ease-out; }
@@ -321,3 +322,34 @@ code.big-code { font-size: 1.5rem; font-weight: 800; letter-spacing: 1px; backgr
 .loc-bar select { width: auto; flex: 1 1 200px; min-height: 40px; padding: 7px 10px; }
 .loc-bar.set { background: #eaf4fd; }
 .badge { white-space: nowrap; }
+
+/* ---------- printable counter sign ---------- */
+.sign-body { background: #fff; }
+.sign-tools { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; max-width: 720px; margin: 0 auto; }
+.sign { max-width: 720px; margin: 0 auto; padding: 24px; text-align: center; border: 6px solid var(--brand-red); border-radius: 24px; }
+.sign-logo { width: 120px; height: 120px; }
+.sign h1 { font-size: 2.2rem; margin: 6px 0 2px; color: var(--brand-navy); }
+.sign h2 { font-size: 1.4rem; color: var(--brand-red); font-weight: 800; }
+.sign-qr { width: 320px; height: 320px; margin: 16px auto; }
+.sign-qr svg { width: 100%; height: 100%; }
+.sign-cta { font-size: 1.4rem; }
+.sign-points { list-style: none; padding: 0; margin: 10px auto 16px; display: inline-block; text-align: left; font-size: 1.25rem; font-weight: 700; }
+.sign-points li { margin: 6px 0; }
+.sign-url { color: var(--muted); font-size: 1.1rem; }
+@media print {
+  .no-print { display: none !important; }
+  .sign { border-width: 4px; }
+  @page { size: letter; margin: 0.5in; }
+}
+
+/* stamp expiry + wallet + home screen */
+.expiry-line { margin: 8px 2px 0; font-size: .85rem; color: #7a5b00; background: #fff6cc; border: 1px solid #f0d870; border-radius: 8px; padding: 6px 10px; }
+.wallet-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.wallet-btn { display: inline-flex; align-items: center; gap: 10px; background: #000; color: #fff; border-radius: 10px; padding: 10px 16px; font-weight: 600; text-decoration: none; min-height: 48px; }
+.wallet-btn:hover { color: #fff; opacity: .9; }
+.wallet-btn .w-ico { font-size: 1.3rem; }
+.wallet-btn small { display: block; font-size: .7rem; font-weight: 400; opacity: .85; line-height: 1; }
+.wallet-btn.google { background: #1f1f1f; }
+.howto { margin: 8px 0 0 18px; padding: 0; }
+.howto li { margin: 4px 0; }
+.never-expire.wallet-banner { margin-top: 14px; background: linear-gradient(90deg, var(--brand-navy), var(--brand-navy-2)); color: #fff; }

@@ -73,14 +73,14 @@ CREATE TABLE IF NOT EXISTS transactions (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   customer_id  INTEGER NOT NULL REFERENCES users(id),
   employee_id  INTEGER REFERENCES users(id),
-  type         TEXT    NOT NULL CHECK (type IN ('earn','redeem','adjust','bonus','legacy')),
+  type         TEXT    NOT NULL CHECK (type IN ('earn','redeem','adjust','bonus','legacy','expire')),
   points       INTEGER NOT NULL,
   service_id   INTEGER REFERENCES services(id),
   reward_id    INTEGER REFERENCES rewards(id),
   location_id  INTEGER REFERENCES locations(id),
   description  TEXT    NOT NULL DEFAULT '',
   amount_cents INTEGER,
-  method       TEXT    NOT NULL DEFAULT 'system' CHECK (method IN ('qr','manual','system')),
+  method       TEXT    NOT NULL DEFAULT 'system' CHECK (method IN ('qr','wallet','manual','system')),
   note         TEXT    NOT NULL DEFAULT '',
   voided_at    INTEGER,
   voided_by    INTEGER REFERENCES users(id),
@@ -90,6 +90,23 @@ CREATE TABLE IF NOT EXISTS transactions (
 CREATE INDEX IF NOT EXISTS idx_tx_customer ON transactions(customer_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_tx_created  ON transactions(created_at);
 CREATE INDEX IF NOT EXISTS idx_tx_employee ON transactions(employee_id);
+
+-- One row per stamp, like a dated box on the paper card. A stamp expires
+-- stamp_expiry_months after it was earned unless it is used first (oldest first).
+CREATE TABLE IF NOT EXISTS stamps (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id   INTEGER NOT NULL REFERENCES users(id),
+  source_tx_id  INTEGER REFERENCES transactions(id),
+  earned_at     INTEGER NOT NULL,
+  expires_at    INTEGER,
+  used_at       INTEGER,
+  used_tx_id    INTEGER REFERENCES transactions(id),
+  expired_at    INTEGER,
+  expire_tx_id  INTEGER REFERENCES transactions(id)
+);
+CREATE INDEX IF NOT EXISTS idx_stamps_live ON stamps(customer_id, used_at, expired_at, expires_at);
+CREATE INDEX IF NOT EXISTS idx_stamps_source ON stamps(source_tx_id);
+CREATE INDEX IF NOT EXISTS idx_stamps_expiry ON stamps(expires_at) WHERE used_at IS NULL AND expired_at IS NULL;
 
 -- Every QR code is single-use: once a scan earns or redeems, its nonce is burned.
 CREATE TABLE IF NOT EXISTS used_qr_nonces (
@@ -127,8 +144,8 @@ const DEFAULT_SETTINGS = {
   qr_ttl_seconds: '300',
   cashier_manual_entry: '0',   // 0 = cashiers must scan a live QR; managers can always look up manually
   max_manual_adjust: '20',     // largest single adjustment (in stamps) a manager may make (owners unlimited)
-  // Points never expire. Stored for display/clarity; there is no expiry job.
-  points_expire: 'never',
+  // Each stamp expires this many months after it was earned, if unused. 0 = never.
+  stamp_expiry_months: '12',
 };
 
 const DEFAULT_LOCATIONS = [
@@ -151,12 +168,33 @@ const DEFAULT_REWARDS = [
 ];
 
 function now() { return Date.now(); }
+// Same day of the month, N months later (Mar 31 + 1 month = Apr 30).
+function addMonths(ms, months) {
+  const d = new Date(ms);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + months);
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return d.getTime();
+}
 
 function open(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+
+  // Upgrade: older databases have transactions CHECKs without 'expire'/'wallet'. Rebuild the table.
+  const txSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='transactions'").get()?.sql || '';
+  if (txSql && !txSql.includes("'expire'")) {
+    db.exec('PRAGMA foreign_keys = OFF; BEGIN;');
+    db.exec("ALTER TABLE transactions RENAME TO transactions_old");
+    db.exec(SCHEMA.slice(SCHEMA.indexOf('CREATE TABLE IF NOT EXISTS transactions'), SCHEMA.indexOf('CREATE INDEX IF NOT EXISTS idx_tx_customer')));
+    const cols = db.prepare('PRAGMA table_info(transactions_old)').all().map((c) => c.name).join(', ');
+    db.exec(`INSERT INTO transactions (${cols}) SELECT ${cols} FROM transactions_old; DROP TABLE transactions_old;`);
+    db.exec('COMMIT; PRAGMA foreign_keys = ON;');
+    db.exec(SCHEMA); // recreate indexes
+  }
 
   // Upgrades for databases created before locations existed.
   const txCols = db.prepare('PRAGMA table_info(transactions)').all().map((c) => c.name);
@@ -193,6 +231,24 @@ function open(file) {
     for (const row of DEFAULT_REWARDS) r.run(...row);
   }
 
+  // Upgrade: give existing balances dated stamp rows (newest positive transactions first).
+  const needStamps = db.prepare(`SELECT u.id, u.points_balance FROM users u WHERE u.role = 'customer' AND u.points_balance > 0
+    AND NOT EXISTS (SELECT 1 FROM stamps s WHERE s.customer_id = u.id)`).all();
+  if (needStamps.length) {
+    const months = parseInt(db.prepare("SELECT value FROM settings WHERE key = 'stamp_expiry_months'").get()?.value, 10) || 0;
+    const ins = db.prepare('INSERT INTO stamps (customer_id, source_tx_id, earned_at, expires_at) VALUES (?,?,?,?)');
+    db.exec('BEGIN');
+    for (const u of needStamps) {
+      let left = u.points_balance;
+      for (const t of db.prepare("SELECT id, points, created_at FROM transactions WHERE customer_id = ? AND points > 0 AND voided_at IS NULL ORDER BY created_at DESC").all(u.id)) {
+        for (let i = 0; i < t.points && left > 0; i++, left--) ins.run(u.id, t.id, t.created_at, months ? addMonths(t.created_at, months) : null);
+        if (!left) break;
+      }
+      for (; left > 0; left--) ins.run(u.id, null, Date.now(), months ? addMonths(Date.now(), months) : null);
+    }
+    db.exec('COMMIT');
+  }
+
   // Run fn inside a write transaction; roll back on any throw.
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');
@@ -222,4 +278,4 @@ function open(file) {
   return db;
 }
 
-module.exports = { open, now, DEFAULT_SETTINGS };
+module.exports = { open, now, addMonths, DEFAULT_SETTINGS };

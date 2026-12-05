@@ -43,7 +43,12 @@ const app = createApp({
   qrSecret: loadSecret(),
   secureCookies: process.env.NODE_ENV === 'production',
   trustProxy: process.env.TRUST_PROXY === '1',
+  // The site's public https address (needed for wallet cards that update themselves).
+  publicUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || null,
 });
+const w = app.locals.wallet;
+console.log(`Apple Wallet: ${w.apple.enabled ? 'on' + (w.apple.autoUpdate ? ' (auto-update)' : '') : 'off (missing ' + w.apple.missing.join(', ') + ')'}`);
+console.log(`Google Wallet: ${w.google.enabled ? 'on' : 'off (missing ' + w.google.missing.join(', ') + ')'}`);
 
 app.listen(PORT, () => {
   console.log(`Glendale Car Wash Rewards running at http://localhost:${PORT}`);

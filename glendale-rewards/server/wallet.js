@@ -1,0 +1,331 @@
+'use strict';
+// Phone wallet cards: Apple Wallet (.pkpass) and Google Wallet (loyalty card).
+// Both are optional and turn on when their keys are set (see README, "Phone wallet cards").
+// Cards update themselves when a customer's stamps change.
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const http2 = require('node:http2');
+const crypto = require('node:crypto');
+const forge = require('node-forge');
+
+const ASSETS = path.join(__dirname, 'wallet-assets');
+
+// A key or certificate can be given as PEM text, a file path, or base64 of the PEM.
+function readPem(value) {
+  if (!value) return null;
+  const v = String(value).trim();
+  if (v.startsWith('-----BEGIN')) return v;
+  if (fs.existsSync(v)) return fs.readFileSync(v, 'utf8');
+  const decoded = Buffer.from(v, 'base64').toString('utf8');
+  return decoded.startsWith('-----BEGIN') ? decoded : null;
+}
+function readJson(value) {
+  if (!value) return null;
+  const v = String(value).trim();
+  try {
+    if (v.startsWith('{')) return JSON.parse(v);
+    if (fs.existsSync(v)) return JSON.parse(fs.readFileSync(v, 'utf8'));
+    return JSON.parse(Buffer.from(v, 'base64').toString('utf8'));
+  } catch { return null; }
+}
+
+// Minimal ZIP writer (entries stored uncompressed), enough for a .pkpass.
+function zip(files) {
+  const local = []; const central = []; let offset = 0;
+  for (const [name, data] of Object.entries(files)) {
+    const n = Buffer.from(name); const crc = zlib.crc32(data) >>> 0;
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0, 6); h.writeUInt16LE(0, 8);
+    h.writeUInt32LE(0, 10); h.writeUInt32LE(crc, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22);
+    h.writeUInt16LE(n.length, 26); h.writeUInt16LE(0, 28);
+    local.push(h, n, data);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0, 8); c.writeUInt16LE(0, 10);
+    c.writeUInt32LE(0, 12); c.writeUInt32LE(crc, 16); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(data.length, 24);
+    c.writeUInt16LE(n.length, 28); c.writeUInt32LE(offset, 42);
+    central.push(c, n);
+    offset += 30 + n.length + data.length;
+  }
+  const cd = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, cd, end]);
+}
+
+const b64url = (b) => Buffer.from(b).toString('base64url');
+function signJwtRS256(payload, privateKeyPem) {
+  const head = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const body = b64url(JSON.stringify(payload));
+  const sig = crypto.sign('RSA-SHA256', Buffer.from(`${head}.${body}`), privateKeyPem);
+  return `${head}.${body}.${b64url(sig)}`;
+}
+
+function createWallet({ db, env = process.env, publicUrl, describe, log = console }) {
+  db.exec(`CREATE TABLE IF NOT EXISTS wallet_registrations (
+    device_id   TEXT NOT NULL,
+    serial      TEXT NOT NULL,
+    push_token  TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (device_id, serial))`);
+
+  // ---------- Apple ----------
+  const apple = {
+    passTypeId: env.APPLE_PASS_TYPE_ID, teamId: env.APPLE_TEAM_ID,
+    cert: readPem(env.APPLE_PASS_CERT), key: readPem(env.APPLE_PASS_KEY), keyPassword: env.APPLE_PASS_KEY_PASSWORD || '',
+    wwdr: readPem(env.APPLE_WWDR_CERT),
+  };
+  const APPLE_VARS = { passTypeId: 'APPLE_PASS_TYPE_ID', teamId: 'APPLE_TEAM_ID', cert: 'APPLE_PASS_CERT', key: 'APPLE_PASS_KEY', wwdr: 'APPLE_WWDR_CERT' };
+  const appleMissing = Object.keys(APPLE_VARS).filter((k) => !apple[k]).map((k) => APPLE_VARS[k]);
+  let appleKey = null; let appleCert = null; let wwdrCert = null;
+  if (!appleMissing.length) {
+    try {
+      appleKey = apple.keyPassword ? forge.pki.decryptRsaPrivateKey(apple.key, apple.keyPassword) : forge.pki.privateKeyFromPem(apple.key);
+      appleCert = forge.pki.certificateFromPem(apple.cert);
+      wwdrCert = forge.pki.certificateFromPem(apple.wwdr);
+      if (!appleKey) throw new Error('could not read the key (wrong APPLE_PASS_KEY_PASSWORD?)');
+    } catch (e) {
+      appleMissing.push('valid certificate/key: ' + e.message);
+      log.error('Apple Wallet disabled: ' + e.message);
+    }
+  }
+  const appleEnabled = appleMissing.length === 0;
+  const appleWebService = publicUrl && publicUrl.startsWith('https://') ? publicUrl.replace(/\/$/, '') + '/wallet' : null;
+
+  function signManifest(manifest) {
+    const p7 = forge.pkcs7.createSignedData();
+    p7.content = forge.util.createBuffer(manifest.toString('binary'));
+    p7.addCertificate(appleCert);
+    p7.addCertificate(wwdrCert);
+    p7.addSigner({
+      key: appleKey, certificate: appleCert, digestAlgorithm: forge.pki.oids.sha256,
+      authenticatedAttributes: [
+        { type: forge.pki.oids.contentType, value: forge.pki.oids.data },
+        { type: forge.pki.oids.messageDigest },
+        { type: forge.pki.oids.signingTime, value: new Date() },
+      ],
+    });
+    p7.sign({ detached: true });
+    return Buffer.from(forge.asn1.toDer(p7.toAsn1()).getBytes(), 'binary');
+  }
+
+  function applePassJson(user) {
+    const d = describe(user);
+    const pass = {
+      formatVersion: 1,
+      passTypeIdentifier: apple.passTypeId,
+      teamIdentifier: apple.teamId,
+      serialNumber: user.member_number,
+      organizationName: d.businessName,
+      description: `${d.programName} punch card`,
+      logoText: d.programName,
+      foregroundColor: 'rgb(255, 255, 255)',
+      backgroundColor: 'rgb(16, 40, 74)',
+      labelColor: 'rgb(245, 196, 0)',
+      sharingProhibited: true,
+      barcodes: [{ format: 'PKBarcodeFormatQR', message: d.walletCode, messageEncoding: 'iso-8859-1', altText: d.memberDisplay }],
+      storeCard: {
+        headerFields: [{ key: 'stamps', label: 'STAMPS', value: d.headerValue, changeMessage: 'Your punch card now has %@ stamps' }],
+        primaryFields: [{ key: 'status', label: d.primaryLabel, value: d.primaryValue }],
+        secondaryFields: [
+          { key: 'name', label: 'MEMBER', value: d.name },
+          { key: 'free', label: 'FREE WASHES READY', value: d.freeReady, changeMessage: 'Free wash ready! You have %@ free washes.' },
+        ],
+        auxiliaryFields: [{ key: 'member', label: 'MEMBER #', value: d.memberDisplay }],
+        backFields: [
+          { key: 'how', label: 'How it works', value: `1 stamp every visit, whatever wash you choose. After ${d.paidStamps} stamps, your next ${d.rewardShort} is free. ${d.expiryRule}` },
+          { key: 'expiry', label: 'Next stamps to expire', value: d.nextExpiry },
+          { key: 'redeem', label: 'Using a free wash', value: `Open your rewards page and tap Redeem: ${d.appUrl}`, attributedValue: `<a href="${d.appUrl}">Open your rewards page</a>` },
+          ...d.locations.map((l, i) => ({ key: 'loc' + i, label: l.name, value: [l.address, l.phone].filter(Boolean).join('\n') })),
+          { key: 'terms', label: 'Program terms', value: d.termsUrl },
+        ],
+      },
+    };
+    if (appleWebService) {
+      pass.webServiceURL = appleWebService;
+      pass.authenticationToken = d.walletAuth;
+    }
+    return pass;
+  }
+
+  function applePass(user) {
+    if (!appleEnabled) throw new Error('Apple Wallet is not set up.');
+    const files = { 'pass.json': Buffer.from(JSON.stringify(applePassJson(user))) };
+    for (const f of fs.readdirSync(ASSETS)) files[f] = fs.readFileSync(path.join(ASSETS, f));
+    const manifest = {};
+    for (const [name, data] of Object.entries(files)) manifest[name] = crypto.createHash('sha1').update(data).digest('hex');
+    files['manifest.json'] = Buffer.from(JSON.stringify(manifest));
+    files.signature = signManifest(files['manifest.json']);
+    return zip(files);
+  }
+
+  // Ask Apple to tell every device holding this pass to fetch the new version.
+  function pushApple(serial) {
+    if (!appleEnabled) return;
+    const regs = db.prepare('SELECT * FROM wallet_registrations WHERE serial = ?').all(serial);
+    if (!regs.length) return;
+    let client;
+    try {
+      client = http2.connect('https://api.push.apple.com', { cert: apple.cert, key: apple.key, passphrase: apple.keyPassword || undefined });
+    } catch (e) { log.error('Apple push connect failed: ' + e.message); return; }
+    client.on('error', (e) => log.error('Apple push error: ' + e.message));
+    let pending = regs.length;
+    for (const r of regs) {
+      const req = client.request({ ':method': 'POST', ':path': `/3/device/${r.push_token}`, 'apns-topic': apple.passTypeId });
+      req.on('response', (h) => {
+        if (h[':status'] === 410) db.prepare('DELETE FROM wallet_registrations WHERE device_id = ? AND serial = ?').run(r.device_id, r.serial);
+      });
+      req.on('error', () => {});
+      req.on('close', () => { if (--pending === 0) client.close(); });
+      req.end('{}');
+    }
+  }
+
+  // ---------- Google ----------
+  const gSa = readJson(env.GOOGLE_WALLET_SERVICE_ACCOUNT);
+  const google = { issuerId: env.GOOGLE_WALLET_ISSUER_ID, email: gSa?.client_email, key: gSa?.private_key };
+  const googleMissing = [];
+  if (!google.issuerId) googleMissing.push('GOOGLE_WALLET_ISSUER_ID');
+  if (!google.email || !google.key) googleMissing.push('GOOGLE_WALLET_SERVICE_ACCOUNT');
+  if (!publicUrl?.startsWith('https://')) googleMissing.push('PUBLIC_URL (https)');
+  const googleEnabled = googleMissing.length === 0;
+  const classId = () => `${google.issuerId}.classic_rewards`;
+  const objectId = (user) => `${google.issuerId}.member_${user.member_number}`;
+
+  function googleClass(d) {
+    return {
+      id: classId(),
+      issuerName: d.businessName,
+      programName: d.programName,
+      programLogo: { sourceUri: { uri: publicUrl.replace(/\/$/, '') + '/img/wallet-logo.png' }, contentDescription: { defaultValue: { language: 'en-US', value: d.businessName } } },
+      hexBackgroundColor: '#10284a',
+      countryCode: 'US',
+      reviewStatus: 'UNDER_REVIEW',
+      homepageUri: { uri: d.appUrl, description: 'Your rewards page' },
+    };
+  }
+  function googleObject(user) {
+    const d = describe(user);
+    return {
+      id: objectId(user),
+      classId: classId(),
+      state: user.active ? 'ACTIVE' : 'INACTIVE',
+      accountId: user.member_number,
+      accountName: d.name,
+      loyaltyPoints: { label: 'Stamps', balance: { int: d.stamps } },
+      secondaryLoyaltyPoints: { label: 'Free washes ready', balance: { int: d.freeReady } },
+      barcode: { type: 'QR_CODE', value: d.walletCode, alternateText: d.memberDisplay },
+      textModulesData: [
+        { id: 'how', header: 'How it works', body: `1 stamp every visit. After ${d.paidStamps} stamps, your next ${d.rewardShort} is free. ${d.expiryRule}` },
+        { id: 'expiry', header: 'Next stamps to expire', body: d.nextExpiry },
+        { id: 'redeem', header: 'Using a free wash', body: 'Open your rewards page and tap Redeem.' },
+      ],
+      linksModuleData: { uris: [{ uri: d.appUrl, description: 'Open your rewards page', id: 'app' }] },
+    };
+  }
+  function googleSaveUrl(user) {
+    if (!googleEnabled) throw new Error('Google Wallet is not set up.');
+    const d = describe(user);
+    const jwt = signJwtRS256({
+      iss: google.email, aud: 'google', typ: 'savetowallet', iat: Math.floor(Date.now() / 1000),
+      origins: [new URL(publicUrl).origin],
+      payload: { loyaltyClasses: [googleClass(d)], loyaltyObjects: [googleObject(user)] },
+    }, google.key);
+    return 'https://pay.google.com/gp/v/save/' + jwt;
+  }
+
+  let gToken = null;
+  async function googleAccessToken() {
+    if (gToken && gToken.exp > Date.now() + 60_000) return gToken.value;
+    const now = Math.floor(Date.now() / 1000);
+    const assertion = signJwtRS256({ iss: google.email, scope: 'https://www.googleapis.com/auth/wallet_object.issuer',
+      aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }, google.key);
+    const r = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+    });
+    if (!r.ok) throw new Error('Google token request failed: ' + r.status);
+    const j = await r.json();
+    gToken = { value: j.access_token, exp: Date.now() + j.expires_in * 1000 };
+    return gToken.value;
+  }
+  async function pushGoogle(user) {
+    if (!googleEnabled) return;
+    const obj = googleObject(user);
+    const r = await fetch(`https://walletobjects.googleapis.com/walletobjects/v1/loyaltyObject/${encodeURIComponent(obj.id)}`, {
+      method: 'PATCH', headers: { Authorization: 'Bearer ' + await googleAccessToken(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state: obj.state, loyaltyPoints: obj.loyaltyPoints, secondaryLoyaltyPoints: obj.secondaryLoyaltyPoints, barcode: obj.barcode, accountName: obj.accountName, textModulesData: obj.textModulesData }),
+    });
+    if (!r.ok && r.status !== 404) throw new Error('Google Wallet update failed: ' + r.status); // 404 = card never saved
+  }
+
+  // Call after anything that changes what the card shows. Never blocks or fails the request.
+  function sync(userId) {
+    setImmediate(async () => {
+      try {
+        const user = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'customer'").get(userId);
+        if (!user) return;
+        pushApple(user.member_number);
+        await pushGoogle(user);
+      } catch (e) { log.error('Wallet update: ' + e.message); }
+    });
+  }
+
+  // ---------- Apple Wallet web service (devices call these to stay up to date) ----------
+  const express = require('express');
+  const router = express.Router();
+  const secs = (ms) => Math.floor(ms / 1000);
+  function passOwner(req, res) {
+    if (!appleEnabled || req.params.passTypeId !== apple.passTypeId) { res.sendStatus(404); return null; }
+    const user = db.prepare("SELECT * FROM users WHERE member_number = ? AND role = 'customer'").get(req.params.serial);
+    if (!user) { res.sendStatus(404); return null; }
+    const given = String(req.get('Authorization') || '').replace(/^ApplePass /, '');
+    const want = describe(user).walletAuth;
+    if (given.length !== want.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(want))) { res.sendStatus(401); return null; }
+    return user;
+  }
+  router.post('/v1/devices/:deviceId/registrations/:passTypeId/:serial', express.json({ limit: '4kb' }), (req, res) => {
+    if (!passOwner(req, res)) return;
+    const token = String(req.body?.pushToken || '');
+    if (!/^[0-9a-fA-F]{16,200}$/.test(token) || !/^[\w-]{1,128}$/.test(req.params.deviceId)) return res.sendStatus(400);
+    const existed = db.prepare('SELECT 1 FROM wallet_registrations WHERE device_id = ? AND serial = ?').get(req.params.deviceId, req.params.serial);
+    db.prepare('INSERT OR REPLACE INTO wallet_registrations (device_id, serial, push_token, created_at) VALUES (?,?,?,?)')
+      .run(req.params.deviceId, req.params.serial, token, Date.now());
+    res.sendStatus(existed ? 200 : 201);
+  });
+  router.delete('/v1/devices/:deviceId/registrations/:passTypeId/:serial', (req, res) => {
+    if (!passOwner(req, res)) return;
+    db.prepare('DELETE FROM wallet_registrations WHERE device_id = ? AND serial = ?').run(req.params.deviceId, req.params.serial);
+    res.sendStatus(200);
+  });
+  router.get('/v1/devices/:deviceId/registrations/:passTypeId', (req, res) => {
+    if (!appleEnabled || req.params.passTypeId !== apple.passTypeId) return res.sendStatus(404);
+    const since = Number(req.query.passesUpdatedSince) || 0;
+    const rows = db.prepare(`SELECT u.member_number, u.updated_at FROM wallet_registrations w JOIN users u ON u.member_number = w.serial
+      WHERE w.device_id = ? AND u.updated_at > ?`).all(req.params.deviceId, since * 1000);
+    if (!rows.length) return res.sendStatus(204);
+    res.json({ serialNumbers: rows.map((r) => r.member_number), lastUpdated: String(Math.max(...rows.map((r) => secs(r.updated_at)))) });
+  });
+  router.get('/v1/passes/:passTypeId/:serial', (req, res) => {
+    const user = passOwner(req, res);
+    if (!user) return;
+    const since = Date.parse(req.get('If-Modified-Since') || '');
+    if (since && secs(user.updated_at) <= secs(since)) return res.sendStatus(304);
+    res.set('Content-Type', 'application/vnd.apple.pkpass');
+    res.set('Last-Modified', new Date(secs(user.updated_at) * 1000).toUTCString());
+    res.send(applePass(user));
+  });
+  router.post('/v1/log', express.json({ limit: '16kb' }), (req, res) => {
+    for (const line of (req.body?.logs || []).slice(0, 20)) log.warn('Apple Wallet: ' + String(line).slice(0, 300));
+    res.sendStatus(200);
+  });
+
+  return {
+    apple: { enabled: appleEnabled, missing: appleMissing, autoUpdate: !!appleWebService },
+    google: { enabled: googleEnabled, missing: googleMissing },
+    applePass, applePassJson, googleSaveUrl, googleObject, sync, router,
+  };
+}
+
+module.exports = { createWallet, zip, signJwtRS256 };

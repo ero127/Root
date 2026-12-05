@@ -80,6 +80,28 @@ function parseQrToken(secret, token, ttlSeconds) {
   return { memberNumber: String(body.m), qrVersion: Number(body.v), nonce: String(body.n), rewardId: body.r ? Number(body.r) : null };
 }
 
+// ---------- Wallet card codes ----------
+// Wallet passes show a fixed code: GCW2.<member>.<qr_version>.<hmac>. It doesn't expire,
+// so it may add stamps (cooldown and daily limits still apply) but cashiers cannot
+// redeem a free wash with it. Bumping qr_version revokes it, and the pass updates itself.
+function walletSig(secret, memberNumber, qrVersion) {
+  return crypto.createHmac('sha256', secret).update(`GCW2.${memberNumber}.${qrVersion}`).digest('base64url').slice(0, 22);
+}
+function createWalletToken(secret, { memberNumber, qrVersion }) {
+  return `GCW2.${memberNumber}.${qrVersion}.${walletSig(secret, memberNumber, qrVersion)}`;
+}
+function parseWalletToken(secret, token) {
+  const parts = String(token).trim().split('.');
+  if (parts.length !== 4 || parts[0] !== 'GCW2' || !/^\d{10}$/.test(parts[1]) || !/^\d+$/.test(parts[2])) return { error: 'Invalid code.' };
+  const expected = Buffer.from(walletSig(secret, parts[1], parts[2]));
+  const given = Buffer.from(parts[3]);
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return { error: 'This wallet card is not valid.' };
+  return { memberNumber: parts[1], qrVersion: Number(parts[2]) };
+}
+// Secret for Apple Wallet's update service: derived per pass, nothing stored.
+const walletAuthToken = (secret, memberNumber) =>
+  crypto.createHmac('sha256', secret).update('apple-auth:' + memberNumber).digest('base64url');
+
 // ---------- Rate limiting (in-memory, per key) ----------
 function rateLimiter({ windowMs, max }) {
   const hits = new Map();
@@ -143,6 +165,6 @@ function csrfGuard(req, res, next) {
 module.exports = {
   hashPassword, verifyPassword, DUMMY_HASH, passwordProblem,
   sha256, newToken, newMemberNumber,
-  createQrToken, parseQrToken,
+  createQrToken, parseQrToken, createWalletToken, parseWalletToken, walletAuthToken,
   rateLimiter, securityHeaders, csrfGuard,
 };

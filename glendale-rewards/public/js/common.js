@@ -92,7 +92,7 @@
       const d = Math.round(h / 24); return d === 1 ? 'yesterday' : d + ' days ago';
     },
   };
-  const TX_LABEL = { earn: 'Wash', redeem: 'Reward', adjust: 'Adjustment', bonus: 'Bonus', legacy: 'Card transfer' };
+  const TX_LABEL = { earn: 'Wash', redeem: 'Reward', adjust: 'Adjustment', bonus: 'Bonus', legacy: 'Card transfer', expire: 'Expired' };
   const REWARD_ICON = { free_wash: '🚗', discount: '🏷️', service: '✨', other: '🎁' };
 
   async function logout() {
@@ -105,15 +105,19 @@
   });
 
   // Digital version of the paper punch card. card = stampCard from the API.
-  function punchCard(card) {
+  // dates (optional): [{earnedAt, expiresAt}] oldest first, written in the stamped boxes like the paper card.
+  function punchCard(card, dates = []) {
     if (!card) return raw('');
+    const md = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: '2-digit' });
     const left = Math.ceil(card.boxes / 2);
     const box = (i) => {
       const n = i + 1;
       if (n === card.boxes) return html`<div class="box free ${raw(card.freeReady ? 'ready' : '')}"><span class="n">${n}</span>${card.freeReady ? 'FREE ✓' : 'FREE'}</div>`;
       const stamped = n <= card.filled;
       const half = !stamped && n === card.filled + 1 && card.partial > 0;
-      return html`<div class="box ${raw(stamped ? 'stamped' : half ? 'half' : '')}" ${raw(half ? `data-p="${Math.round(card.partial * 100)}"` : '')}><span class="n">${n}</span></div>`;
+      const d = stamped ? dates[i] : null;
+      const tip = d ? `Earned ${fmt.date(d.earnedAt)}${d.expiresAt ? ' · expires ' + fmt.date(d.expiresAt) : ''}` : '';
+      return html`<div class="box ${raw(stamped ? 'stamped' : half ? 'half' : '')}" ${raw(half ? `data-p="${Math.round(card.partial * 100)}"` : '')} title="${tip}"><span class="n">${n}</span>${d ? html`<span class="d">${md(d.earnedAt)}</span>` : ''}</div>`;
     };
     const boxes = Array.from({ length: card.boxes }, (_, i) => box(i));
     const label = 'for ' + card.rewardName.replace(/^Free\s+/i, '');
