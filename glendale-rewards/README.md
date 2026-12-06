@@ -26,7 +26,7 @@ Try it with sample data (a cashier, a manager, 12 customers and 60 days of visit
 
 ```bash
 npm run seed-demo   # cashier@demo.test, manager@demo.test, ana@demo.test
-npm test            # 21 tests: permissions, QR security, fraud limits, voids, stamp expiry, wallet cards
+npm test            # 22 tests: permissions, QR security, fraud limits, voids, stamp expiry, wallet cards
 ```
 
 ### Settings (environment variables)
@@ -53,7 +53,7 @@ The repository includes `render.yaml`, so Render sets everything up from it.
 3. Wait for the deploy, then open the `…onrender.com` address it gives you. It already has HTTPS, which phone cameras need.
 4. Custom address (recommended): in Render → Settings → Custom Domains add `rewards.glendalecarwash.com`, then add the CNAME record Render shows at whoever manages the glendalecarwash.com domain. Set `PUBLIC_URL=https://rewards.glendalecarwash.com`. Add a "Rewards" link on the main website.
 5. Sign in as owner → **Locations**: check addresses and phones. **Wash packages**: the real wash names (and prices if you want them shown). **Employees**: give each cashier their own login (never share logins; the audit log records who did what).
-6. At each register (tablet, phone or PC), open `/staff`, sign in, pick the location once, and allow the camera. A USB handheld QR scanner also works: it types into the code box.
+6. At each register (tablet, phone or PC), open `/staff`, sign in and allow the camera. Print the register location codes (Admin → Locations), stick each one by its register and scan it once: the register then always knows where it is. A USB handheld QR scanner also works: it types into the code box.
 7. Print the counter sign: Admin → **Print counter sign** (`/sign`). It has a QR code that opens the sign-up page.
 8. Backups: Render snapshots the disk daily. For an extra copy, download `rewards.db` from the Render shell now and then.
 
@@ -89,7 +89,7 @@ The site is installable: on iPhone, Safari → Share → Add to Home Screen; on 
 * The cashier still picks which wash was bought. That doesn't change the stamp (always 1); it's recorded so the owner can see what customers buy. **Wash names and prices are placeholders: enter the real menu in Admin → Wash packages.** Prices stay hidden until you enter them.
 * The only default reward is Free Regular Wash (9 stamps). The owner can add others in Admin → Rewards, priced in stamps.
 * New members get no free stamps by default, the same as the paper card. The owner can turn on a sign-up stamp in Settings.
-* **Both locations:** one account works at either location. Each register picks its location once, every transaction records where it happened, and Admin reports by location.
+* **Both locations:** one account works at either location, every transaction records where it happened, and Admin reports by location. Nobody has to pick the location at the register: it comes from the employee's **Works at** setting (Admin → Employees), or from the signed **location code** stuck at each register (Admin → Locations → Print register location codes), scanned once. A register set by its sticker keeps that location whoever signs in.
 * **Each stamp lasts 12 months.** The paper card reset every year. Now every stamp is dated (the punch card boxes show the date, like the dated paper boxes) and expires only if unused 12 months after it was earned; the others are untouched. A free wash uses the oldest stamps first. Customers see "N stamps expire on DATE" on their rewards page (highlighted in the last 60 days) and on the wallet card; staff see it when they scan. Expiry runs hourly and shows in the history as "Expired". The owner can change the months (or 0 = never) in Settings; a change applies to stamps earned from then on. Paper-card stamps moved over count from the day they are moved.
 * **Paper cards move over by stamp count:** a manager opens the customer → **Transfer paper card**, enters how many stamps are punched (each becomes one digital stamp) and the card details, and keeps or marks the paper card so it can't be used again.
 * Internally the database columns are still named `points`; 1 point = 1 stamp. A database from the earlier 10-points-per-stamp version is converted automatically on start.

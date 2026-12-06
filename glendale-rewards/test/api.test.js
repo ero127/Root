@@ -232,3 +232,27 @@ test('databases from the old 10-points-per-stamp version are converted to stamps
   assert.equal(db2.setting('stamp_points'), undefined);
   db2.close();
 });
+
+test('registers know their location: employee "works at" and the signed location sticker', async () => {
+  const own = await login('owner@t.test');
+  const mk = await own('POST', '/api/admin/employees', { firstName: 'Sam', email: 'sam@t.test', role: 'cashier', locationId: 2, password: 'Passw0rd!' });
+  assert.equal(mk.status, 201, JSON.stringify(mk.body));
+  assert.equal(mk.body.employee.homeLocationId, 2);
+  assert.equal((await own('POST', '/api/admin/employees', { firstName: 'X', email: 'x9@t.test', role: 'cashier', locationId: 999, password: 'Passw0rd!' })).status, 400);
+  const sam = await login('sam@t.test');
+  assert.equal((await sam('GET', '/api/staff/context')).body.user.homeLocationId, 2);
+  const ed = await own('PATCH', `/api/admin/employees/${mk.body.employee.id}`, { locationId: '' });
+  assert.equal(ed.body.employee.homeLocationId, null, 'back to "any location"');
+
+  // Location sticker: signed, so only real codes work; customers can't get it.
+  const { body } = await own('GET', '/api/admin/location-codes');
+  assert.equal(body.locations.length, 2);
+  assert.match(body.locations[0].svg, /<svg/);
+  const good = sec.createLocationToken(SECRET, 1);
+  const ok = await sam('POST', '/api/staff/location-code', { code: good });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.location.id, 1);
+  assert.equal((await sam('POST', '/api/staff/location-code', { code: 'GCWLOC.2.' + good.split('.')[2] })).status, 400, 'signature is per location');
+  assert.equal((await sam('POST', '/api/staff/location-code', { code: 'GCWLOC.1.forged' })).status, 400);
+  assert.equal((await cust('GET', '/api/admin/location-codes')).status, 403);
+});

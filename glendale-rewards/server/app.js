@@ -176,6 +176,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
       memberNumber: u.member_number, points: u.points_balance, lifetimePoints: u.lifetime_points,
       marketingOptIn: !!u.marketing_opt_in, active: !!u.active,
       createdAt: u.created_at, lastLoginAt: u.last_login_at,
+      homeLocationId: u.home_location_id || null,
     };
   }
 
@@ -495,6 +496,14 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
     });
   });
 
+  // The register scanned its location sticker.
+  staff.post('/location-code', (req, res) => {
+    const id = sec.parseLocationToken(qrSecret, req.body?.code);
+    const loc = id && activeLocations().find((l) => l.id === id);
+    if (!loc) fail(400, 'This location code is not valid. Print a new one from Admin → Locations.');
+    res.json({ location: locationView(loc) });
+  });
+
   staff.post('/scan', (req, res) => {
     const t = resolveTarget(req);
     res.json(staffCustomerView(t.customer, t.requestedRewardId));
@@ -784,6 +793,24 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
     res.json({ employees: rows.map((u) => ({ ...publicUser(u), earns30: u.earns30, redeems30: u.redeems30, manual30: u.manual30 })) });
   });
 
+  // '' or null = works at any location.
+  function homeLocation(v) {
+    if (v === '' || v == null) return null;
+    const id = int(v, { min: 1, label: 'Location' });
+    if (!activeLocations().some((l) => l.id === id)) fail(400, 'Choose an active location.');
+    return id;
+  }
+
+  // Printable register stickers, one per location.
+  admin.get('/location-codes', async (req, res) => {
+    const out = [];
+    for (const l of activeLocations()) {
+      const svg = await QRCode.toString(sec.createLocationToken(qrSecret, l.id), { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: '#10284a', light: '#ffffff' } });
+      out.push({ ...locationView(l), svg });
+    }
+    res.json({ locations: out });
+  });
+
   admin.post('/employees', ownerOnly, (req, res) => {
     const b = req.body || {};
     const role = STAFF_ROLES.includes(b.role) ? b.role : fail(400, 'Choose a role.');
@@ -791,12 +818,13 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
     const firstName = str(b.firstName, { max: 60, required: true, label: 'First name' });
     const lastName = str(b.lastName, { max: 60, label: 'Last name' });
     const ph = phone(b.phone);
+    const homeLoc = homeLocation(b.locationId);
     const p = sec.passwordProblem(b.password);
     if (p) fail(400, p);
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(em)) fail(409, 'An account with this email already exists.');
     const t = now();
-    const { lastInsertRowid: id } = db.prepare(`INSERT INTO users (role, email, phone, first_name, last_name, password_hash, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?)`).run(role, em, ph, firstName, lastName, sec.hashPassword(b.password), t, t);
+    const { lastInsertRowid: id } = db.prepare(`INSERT INTO users (role, email, phone, first_name, last_name, password_hash, home_location_id, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(role, em, ph, firstName, lastName, sec.hashPassword(b.password), homeLoc, t, t);
     db.audit(req.user.id, 'employee.create', Number(id), { role, email: em }, req.ip);
     res.status(201).json({ employee: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id)) });
   });
@@ -812,8 +840,9 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
     const firstName = str(b.firstName ?? e.first_name, { max: 60, required: true, label: 'First name' });
     const lastName = str(b.lastName ?? e.last_name, { max: 60, label: 'Last name' });
     const ph = b.phone !== undefined ? phone(b.phone) : e.phone;
-    db.prepare('UPDATE users SET role=?, active=?, first_name=?, last_name=?, phone=?, updated_at=? WHERE id=?')
-      .run(role, active, firstName, lastName, ph, now(), id);
+    const homeLoc = b.locationId !== undefined ? homeLocation(b.locationId) : e.home_location_id;
+    db.prepare('UPDATE users SET role=?, active=?, first_name=?, last_name=?, phone=?, home_location_id=?, updated_at=? WHERE id=?')
+      .run(role, active, firstName, lastName, ph, homeLoc, now(), id);
     if (b.password) {
       const p = sec.passwordProblem(b.password);
       if (p) fail(400, p);
@@ -948,6 +977,7 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
   app.get('/signup', (req, res) => (req.user ? res.redirect(302, homeFor(req.user)) : res.sendFile(path.join(pub, 'signup.html'))));
   app.get('/terms', page('terms.html'));
   app.get('/sign', guardPage((u) => ROLE_RANK[u.role] >= ROLE_RANK.manager, 'sign.html'));
+  app.get('/register-codes', guardPage((u) => ROLE_RANK[u.role] >= ROLE_RANK.manager, 'register-codes.html'));
   app.get('/app', guardPage((u) => u.role === 'customer', 'app.html'));
   app.get('/staff', guardPage((u) => ROLE_RANK[u.role] >= ROLE_RANK.cashier, 'staff.html'));
   app.get('/admin', guardPage((u) => ROLE_RANK[u.role] >= ROLE_RANK.manager, 'admin.html'));

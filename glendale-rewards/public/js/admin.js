@@ -259,7 +259,8 @@
     const { items } = await api('/admin/locations');
     set(html`<div class="row between"><h1>Locations</h1>${isOwner() ? html`<button class="btn btn-primary" data-new>+ Add location</button>` : ''}</div>
       ${ownerNote()}
-      <p class="muted">Rewards work at every active location. Each register picks its location once, and every transaction records where it happened.</p>
+      <p class="muted">Rewards work at every active location, and every transaction records where it happened. Registers know their location automatically: from the employee's <b>Works at</b> setting (Employees page), or by scanning the location code stuck at the register.</p>
+      <p><a class="btn btn-ghost btn-sm" href="/register-codes">🖨 Print register location codes</a></p>
       <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Address</th><th>Phone</th><th>Status</th><th></th></tr></thead>
       <tbody>${items.map((l) => html`<tr><td><b>${l.name}</b></td><td>${l.address}</td><td class="nowrap">${l.phone}</td>
         <td>${l.active ? html`<span class="badge ok">Active</span>` : html`<span class="badge">Off</span>`}</td>
@@ -283,13 +284,15 @@
 
   // ---------- employees ----------
   async function employees() {
-    const { employees: list } = await api('/admin/employees');
+    const [{ employees: list }, { items: locItems }] = await Promise.all([api('/admin/employees'), api('/admin/locations')]);
+    const locs = [{ value: '', label: 'Any location (register asks)' }, ...locItems.filter((l) => l.active).map((l) => ({ value: l.id, label: l.name }))];
+    const locName = (id) => locItems.find((l) => l.id === id)?.name || 'Any';
     set(html`<div class="row between"><h1>Employees</h1>${isOwner() ? html`<button class="btn btn-primary" data-new>+ Add employee</button>` : ''}</div>
       ${ownerNote()}
       <p class="muted">Only signed-in employees can add stamps or redeem free washes. <b>Cashiers</b> use the register and must scan a live QR code. <b>Managers</b> can also look up members by phone, adjust stamps, void transactions and view reports. <b>Owners</b> control everything, including employees, rewards and settings.</p>
-      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Washes (30d)</th><th>Redemptions (30d)</th><th>Manual (30d)</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
+      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Works at</th><th>Washes (30d)</th><th>Redemptions (30d)</th><th>Manual (30d)</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
       <tbody>${list.map((e) => html`<tr><td><b>${e.name}</b><div class="small muted">${e.email}</div></td><td><span class="badge ${raw(e.role === 'owner' ? 'dark' : '')}">${e.role}</span></td>
-        <td>${e.earns30}</td><td>${e.redeems30}</td><td>${e.manual30 ? html`<span class="badge warn">${e.manual30}</span>` : '0'}</td>
+        <td>${locName(e.homeLocationId)}</td><td>${e.earns30}</td><td>${e.redeems30}</td><td>${e.manual30 ? html`<span class="badge warn">${e.manual30}</span>` : '0'}</td>
         <td class="nowrap">${fmt.dateTime(e.lastLoginAt)}</td><td>${e.active ? html`<span class="badge ok">Active</span>` : html`<span class="badge danger">Deactivated</span>`}</td>
         <td>${isOwner() ? html`<button class="btn btn-ghost btn-sm" data-edit="${e.id}">Edit</button>` : ''}</td></tr>`)}</tbody></table></div></div>`);
     const roles = [{ value: 'cashier', label: 'Cashier' }, { value: 'manager', label: 'Manager' }, { value: 'owner', label: 'Owner' }];
@@ -300,6 +303,7 @@
         { name: 'email', label: 'Email (used to sign in)', type: 'email', required: true },
         { name: 'phone', label: 'Phone', hint: 'Used to stop employees from stamping their own rewards account.' },
         { name: 'role', label: 'Role', type: 'select', value: 'cashier', options: roles },
+        { name: 'locationId', label: 'Works at', type: 'select', value: '', options: locs, hint: 'Their register picks this location automatically when they sign in.' },
         { name: 'password', label: 'Temporary password', type: 'text', hint: 'At least 8 characters with a letter and a number.' },
       ],
       onSubmit: (v) => api('/admin/employees', { method: 'POST', body: v }),
@@ -313,6 +317,7 @@
           { name: 'firstName', label: 'First name', value: e.firstName }, { name: 'lastName', label: 'Last name', value: e.lastName },
           { name: 'phone', label: 'Phone', value: fmt.phone(e.phone) },
           { name: 'role', label: 'Role', type: 'select', value: e.role, options: roles },
+          { name: 'locationId', label: 'Works at', type: 'select', value: e.homeLocationId || '', options: locs, hint: 'Their register picks this location automatically when they sign in.' },
           { name: 'password', label: 'New password (leave blank to keep)', type: 'text' },
           { name: 'active', label: 'Active (can sign in)', type: 'checkbox', value: e.active },
         ],

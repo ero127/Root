@@ -353,3 +353,12 @@ code.big-code { font-size: 1.5rem; font-weight: 800; letter-spacing: 1px; backgr
 .howto { margin: 8px 0 0 18px; padding: 0; }
 .howto li { margin: 4px 0; }
 .never-expire.wallet-banner { margin-top: 14px; background: linear-gradient(90deg, var(--brand-navy), var(--brand-navy-2)); color: #fff; }
+/* register location stickers */
+.reg-codes { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; padding: 24px; }
+.reg-code { width: 300px; background: #fff; border: 2px dashed #8d99b3; border-radius: 14px; padding: 18px; text-align: center; break-inside: avoid; }
+.reg-code-head { background: var(--brand-navy); color: var(--brand-sun); border-radius: 8px; padding: 6px; font-size: .8rem; letter-spacing: 1px; }
+.reg-code-qr { width: 200px; margin: 14px auto 6px; }
+.reg-code-qr svg { width: 100%; height: auto; display: block; }
+.reg-code h2 { margin: 6px 0 2px; font-size: 1.3rem; }
+.reg-code p { margin: 4px 0; }
+@media print { .reg-codes { padding: 0; } .reg-code { page-break-inside: avoid; } }

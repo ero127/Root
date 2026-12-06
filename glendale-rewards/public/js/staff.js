@@ -73,6 +73,13 @@
   async function lookupCode(code) {
     if (busy) return; busy = true;
     try {
+      if (/^GCWLOC\./.test(code.trim())) { // the register's location sticker, not a customer
+        const { location } = await api('/staff/location-code', { method: 'POST', body: { code } });
+        setLocation(location.id, 'sticker');
+        renderLocations();
+        toast(`📍 This register is now set to ${location.name}`, 'ok');
+        return;
+      }
       const view = await api('/staff/scan', { method: 'POST', body: { code } });
       current = { code, view };
       render();
@@ -90,19 +97,28 @@
   const target = () => ({ ...(current.code ? { code: current.code } : { customerId: current.customerId }), locationId: locationId() || undefined });
 
   // ---------- location (remembered on this device) ----------
+  // Where the location came from: 'sticker' (scanned the register's location code), 'manual'
+  // (picked in the list) or 'employee' (the signed-in employee's "works at" location).
   const LOC_KEY = 'gcw_location';
+  const SRC_KEY = 'gcw_location_src';
   const locationId = () => Number(localStorage.getItem(LOC_KEY)) || null;
+  const setLocation = (id, src) => { localStorage.setItem(LOC_KEY, id); localStorage.setItem(SRC_KEY, src); };
+  const LOC_HINT = { sticker: 'Set by this register\'s location code.', employee: 'Set from your employee profile.', manual: 'Saved on this device.', only: 'Only one location.' };
   function renderLocations() {
     const locs = ctx.locations;
-    if (locs.length === 1) localStorage.setItem(LOC_KEY, locs[0].id);
-    if (!locs.some((l) => l.id === locationId())) localStorage.removeItem(LOC_KEY);
+    if (!locs.some((l) => l.id === locationId())) { localStorage.removeItem(LOC_KEY); localStorage.removeItem(SRC_KEY); }
+    const src = localStorage.getItem(SRC_KEY);
+    const home = ctx.user.homeLocationId;
+    if (locs.length === 1) setLocation(locs[0].id, 'only');
+    // The employee's own location wins unless this device was set by its location sticker or by hand.
+    else if (home && locs.some((l) => l.id === home) && src !== 'sticker' && src !== 'manual') setLocation(home, 'employee');
     const sel = $('locSelect');
     sel.innerHTML = String(html`${locationId() ? '' : html`<option value="">Choose location…</option>`}${locs.map((l) => html`<option value="${l.id}">${l.name} · ${l.address}</option>`)}`);
     if (locationId()) sel.value = String(locationId());
     $('locBar').classList.toggle('set', !!locationId());
-    $('locHint').textContent = locationId() ? 'Saved on this device.' : 'Choose your location before scanning.';
+    $('locHint').textContent = locationId() ? (LOC_HINT[localStorage.getItem(SRC_KEY)] || LOC_HINT.manual) : 'Scan the location code at this register, or choose it here.';
   }
-  $('locSelect').onchange = () => { if ($('locSelect').value) localStorage.setItem(LOC_KEY, $('locSelect').value); renderLocations(); };
+  $('locSelect').onchange = () => { if ($('locSelect').value) setLocation($('locSelect').value, 'manual'); renderLocations(); };
 
   function render(success) {
     if (!current) { $('panel').classList.add('hidden'); $('idle').classList.remove('hidden'); return; }

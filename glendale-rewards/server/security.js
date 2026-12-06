@@ -98,6 +98,18 @@ function parseWalletToken(secret, token) {
   if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return { error: 'This wallet card is not valid.' };
   return { memberNumber: parts[1], qrVersion: Number(parts[2]) };
 }
+// ---------- Register location codes ----------
+// A printed sticker at each register: GCWLOC.<location id>.<hmac>. Scanning it sets that
+// device's location. Signed so a made-up code can't point a register at the wrong place.
+const locationSig = (secret, id) => crypto.createHmac('sha256', secret).update('GCWLOC.' + id).digest('base64url').slice(0, 16);
+const createLocationToken = (secret, id) => `GCWLOC.${id}.${locationSig(secret, id)}`;
+function parseLocationToken(secret, token) {
+  const parts = String(token).trim().split('.');
+  if (parts.length !== 3 || parts[0] !== 'GCWLOC' || !/^\d{1,9}$/.test(parts[1])) return null;
+  const want = Buffer.from(locationSig(secret, parts[1])); const got = Buffer.from(parts[2]);
+  return want.length === got.length && crypto.timingSafeEqual(want, got) ? Number(parts[1]) : null;
+}
+
 // Secret for Apple Wallet's update service: derived per pass, nothing stored.
 const walletAuthToken = (secret, memberNumber) =>
   crypto.createHmac('sha256', secret).update('apple-auth:' + memberNumber).digest('base64url');
@@ -166,5 +178,6 @@ module.exports = {
   hashPassword, verifyPassword, DUMMY_HASH, passwordProblem,
   sha256, newToken, newMemberNumber,
   createQrToken, parseQrToken, createWalletToken, parseWalletToken, walletAuthToken,
+  createLocationToken, parseLocationToken,
   rateLimiter, securityHeaders, csrfGuard,
 };
