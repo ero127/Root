@@ -120,7 +120,12 @@
   }
   $('locSelect').onchange = () => { if ($('locSelect').value) setLocation($('locSelect').value, 'manual'); renderLocations(); };
 
+  // After a stamp or free wash the screen goes back to "Ready to scan" by itself,
+  // and the next customer's scan always replaces whatever is showing.
+  let clearTimer = null;
+  const CLEAR_AFTER_MS = 8000;
   function render(success) {
+    clearTimeout(clearTimer);
     if (!current) { $('panel').classList.add('hidden'); $('idle').classList.remove('hidden'); return; }
     $('idle').classList.add('hidden'); $('panel').classList.remove('hidden');
     const v = current.view; const c = v.customer;
@@ -128,7 +133,7 @@
     const canRedeemManual = ctx.user.role !== 'cashier';
     const methodBadge = current.code ? html`<span class="badge ok">QR verified</span>` : current.customerId ? html`<span class="badge warn">Manual lookup</span>` : '';
     $('panel').innerHTML = String(html`
-      ${success ? html`<div class="success-burst"><div class="tick">✓</div><h2>${success}</h2><p class="muted">Scan the code again for another transaction.</p></div>` : ''}
+      ${success ? html`<div class="success-burst"><div class="tick">✓</div><h2>${success}</h2><p class="muted">Ready for the next customer: just scan their code.${!current.customerId ? ' This screen clears by itself.' : ''}</p></div>` : ''}
       <div class="head">
         <div><h2>${c.name}</h2><div class="small muted">Member ${fmt.member(c.memberNumber)} · since ${fmt.date(c.memberSince)}</div>
           <div class="small muted">${fmt.num(c.totalVisits)} washes · last visit ${fmt.ago(c.lastVisitAt)}</div><div class="row">${methodBadge}</div></div>
@@ -147,6 +152,9 @@
       ` : ''}
       <div class="row" ><button class="btn btn-ghost" id="done">Done · next customer</button></div>`);
     $('done').onclick = () => { current = null; render(); $('codeInput').focus(); };
+    if (success && !current.customerId) clearTimer = setTimeout(() => { current = null; render(); }, CLEAR_AFTER_MS);
+    // Keep the handheld-scanner box ready so the next scan works without clicking anything.
+    if (success) $('codeInput').focus({ preventScroll: true });
   }
 
   $('panel').addEventListener('click', async (e) => {
@@ -166,7 +174,6 @@
         ? await api('/staff/earn', { method: 'POST', body: { ...target(), serviceId: Number(earnBtn.dataset.earn) } })
         : await api('/staff/redeem', { method: 'POST', body: { ...target(), rewardId: Number(redeemBtn.dataset.redeem) } });
       const msg = earnBtn ? `+1 stamp · ${out.service}` : `Redeemed ${out.reward}`;
-      // The QR code is single-use; a manual lookup stays open for managers.
       // A QR code is single-use, so after a QR transaction the actions close until the next scan.
       // A manager's manual lookup stays open.
       current = current.customerId ? { customerId: current.customerId, view: out } : { view: out };
