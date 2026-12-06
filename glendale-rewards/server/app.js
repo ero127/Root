@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('node:crypto');
 const path = require('node:path');
 const express = require('express');
 const QRCode = require('qrcode');
@@ -931,6 +932,44 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
     cashier_manual_entry: (v) => (v === true || v === '1' || v === 1 ? '1' : '0'),
     max_manual_adjust: (v) => String(int(v, { min: 0, max: 1000, label: 'Manager adjustment limit' })),
   };
+  // ---------- wallet card setup (owner uploads Google's key here; it's never sent back) ----------
+  const walletStatus = () => ({ apple: wallet.apple, google: wallet.google, publicUrl: baseUrl || null });
+  admin.get('/wallet', (req, res) => res.json(walletStatus()));
+  admin.put('/wallet/google', ownerOnly, (req, res) => {
+    const b = req.body || {};
+    let issuerId = null; let serviceAccountJson = null;
+    if (b.issuerId != null && String(b.issuerId).trim() !== '') {
+      issuerId = String(b.issuerId).trim();
+      if (!/^\d{10,25}$/.test(issuerId)) fail(400, 'The Issuer ID is a long number (only digits). Copy it from the Google Pay & Wallet Console.');
+    }
+    if (b.serviceAccountJson != null && String(b.serviceAccountJson).trim() !== '') {
+      let sa;
+      try { sa = JSON.parse(String(b.serviceAccountJson)); } catch { fail(400, 'That file is not a Google key file (it should be a .json file).'); }
+      if (sa?.type !== 'service_account' || typeof sa.client_email !== 'string' || !/\.gserviceaccount\.com$/.test(sa.client_email) || typeof sa.private_key !== 'string') {
+        fail(400, 'That is not a service account key. In Google Cloud: Service accounts → your account → Keys → Add key → JSON.');
+      }
+      try { crypto.createPrivateKey(sa.private_key); } catch { fail(400, 'The key inside this file is damaged. Download a new JSON key and try again.'); }
+      serviceAccountJson = JSON.stringify({ type: sa.type, client_email: sa.client_email, private_key: sa.private_key, project_id: sa.project_id });
+    }
+    if (!issuerId && !serviceAccountJson) fail(400, 'Add the Issuer ID, the key file, or both.');
+    try { wallet.setGoogle({ issuerId, serviceAccountJson }); } catch (e) { fail(400, e.message); }
+    db.audit(req.user.id, 'wallet.google.update', null, { issuerId: issuerId || undefined, serviceAccount: wallet.google.serviceAccountEmail || undefined }, req.ip);
+    res.json(walletStatus());
+  });
+  admin.post('/wallet/google/test', ownerOnly, async (req, res) => {
+    try { await wallet.testGoogle(); } catch (e) {
+      fail(400, /token request failed/i.test(e.message)
+        ? 'Google refused this key. Make sure the key is new and the Google Wallet API is turned on in that Google Cloud project.'
+        : e.message);
+    }
+    res.json({ ok: true, ...walletStatus() });
+  });
+  admin.delete('/wallet/google', ownerOnly, (req, res) => {
+    wallet.clearGoogle();
+    db.audit(req.user.id, 'wallet.google.remove', null, {}, req.ip);
+    res.json(walletStatus());
+  });
+
   admin.get('/settings', (req, res) => res.json({
     settings: db.getSettings(),
     wallet: { apple: wallet.apple, google: wallet.google, publicUrl: baseUrl || null },

@@ -187,13 +187,26 @@ function createWallet({ db, env = process.env, publicUrl, describe, log = consol
   }
 
   // ---------- Google ----------
-  const gSa = readJson(env.GOOGLE_WALLET_SERVICE_ACCOUNT);
-  const google = { issuerId: env.GOOGLE_WALLET_ISSUER_ID, email: gSa?.client_email, key: gSa?.private_key };
-  const googleMissing = [];
-  if (!google.issuerId) googleMissing.push('GOOGLE_WALLET_ISSUER_ID');
-  if (!google.email || !google.key) googleMissing.push('GOOGLE_WALLET_SERVICE_ACCOUNT');
-  if (!publicUrl?.startsWith('https://')) googleMissing.push('PUBLIC_URL (https)');
-  const googleEnabled = googleMissing.length === 0;
+  // Keys come from environment variables, or from what the owner uploaded in Admin → Wallet cards
+  // (stored in wallet_secrets, never sent back to the browser). Environment variables win.
+  db.exec('CREATE TABLE IF NOT EXISTS wallet_secrets (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)');
+  const secret = (k) => db.prepare('SELECT value FROM wallet_secrets WHERE key = ?').get(k)?.value || null;
+  let gToken = null; // cached Google sign-in token
+  const google = {}; let googleMissing = []; let googleEnabled = false; let googleSource = null;
+  function loadGoogle() {
+    const fromEnv = !!(env.GOOGLE_WALLET_ISSUER_ID || env.GOOGLE_WALLET_SERVICE_ACCOUNT);
+    const sa = readJson(fromEnv ? env.GOOGLE_WALLET_SERVICE_ACCOUNT : secret('google_service_account'));
+    google.issuerId = fromEnv ? env.GOOGLE_WALLET_ISSUER_ID : secret('google_issuer_id');
+    google.email = sa?.client_email; google.key = sa?.private_key;
+    googleSource = fromEnv ? 'environment' : (google.issuerId || google.email ? 'admin' : null);
+    googleMissing = [];
+    if (!google.issuerId) googleMissing.push('Issuer ID');
+    if (!google.email || !google.key) googleMissing.push('service account key file');
+    if (!publicUrl?.startsWith('https://')) googleMissing.push('PUBLIC_URL (the site\'s https address)');
+    googleEnabled = googleMissing.length === 0;
+    gToken = null;
+  }
+  loadGoogle();
   const classId = () => `${google.issuerId}.classic_rewards`;
   const objectId = (user) => `${google.issuerId}.member_${user.member_number}`;
 
@@ -239,7 +252,6 @@ function createWallet({ db, env = process.env, publicUrl, describe, log = consol
     return 'https://pay.google.com/gp/v/save/' + jwt;
   }
 
-  let gToken = null;
   async function googleAccessToken() {
     if (gToken && gToken.exp > Date.now() + 60_000) return gToken.value;
     const now = Math.floor(Date.now() / 1000);
@@ -327,7 +339,28 @@ function createWallet({ db, env = process.env, publicUrl, describe, log = consol
 
   return {
     apple: { enabled: appleEnabled, missing: appleMissing, autoUpdate: !!appleWebService },
-    google: { enabled: googleEnabled, missing: googleMissing },
+    get google() {
+      return { enabled: googleEnabled, missing: googleMissing, source: googleSource, issuerId: google.issuerId || null, serviceAccountEmail: google.email || null };
+    },
+    // Owner's upload from Admin. Checks the key is a real Google service account key first.
+    setGoogle({ issuerId, serviceAccountJson }) {
+      if (env.GOOGLE_WALLET_ISSUER_ID || env.GOOGLE_WALLET_SERVICE_ACCOUNT) throw new Error('Google Wallet is set in the server settings (environment). Change it there.');
+      const t = Date.now(); const put = db.prepare('INSERT OR REPLACE INTO wallet_secrets (key, value, updated_at) VALUES (?,?,?)');
+      if (issuerId != null) put.run('google_issuer_id', issuerId, t);
+      if (serviceAccountJson != null) put.run('google_service_account', serviceAccountJson, t);
+      loadGoogle();
+    },
+    clearGoogle() {
+      db.prepare("DELETE FROM wallet_secrets WHERE key LIKE 'google_%'").run();
+      loadGoogle();
+    },
+    // Ask Google for a sign-in token with the key: proves the key file works.
+    async testGoogle() {
+      if (!google.email || !google.key) throw new Error('Upload the service account key file first.');
+      gToken = null;
+      await googleAccessToken();
+      return true;
+    },
     applePass, applePassJson, googleSaveUrl, googleObject, sync, router,
   };
 }

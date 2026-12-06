@@ -9,7 +9,7 @@
   const ownerNote = () => (isOwner() ? '' : html`<div class="alert info">Only the owner can change these. You can view them.</div>`);
 
   // ---------- router ----------
-  const routes = { overview, customers, customer, transactions, rewards: () => catalog('rewards'), services: () => catalog('services'), locations: locationsPage, employees, settings, audit };
+  const routes = { overview, customers, customer, transactions, rewards: () => catalog('rewards'), services: () => catalog('services'), locations: locationsPage, employees, settings, wallet: walletPage, audit };
   async function route() {
     const [name, arg] = (location.hash.slice(1) || 'overview').split('/');
     const fn = routes[name] || overview;
@@ -345,6 +345,76 @@
     });
   }
 
+  // ---------- wallet cards ----------
+  async function walletPage() {
+    const w = await api('/admin/wallet');
+    const g = w.google;
+    const fromEnv = g.source === 'environment';
+    const step = (n, body) => html`<li>${body}</li>`;
+    set(html`<h1>Wallet cards</h1>
+      <p class="muted">Customers can keep their punch card in their phone's wallet, next to their payment cards. Nothing to download, and the card updates itself when they get a stamp.</p>
+      <div class="grid grid-2">
+        <div class="card"><h2>Google Wallet <span class="small muted">(Samsung and other Android phones) · free</span></h2>
+          ${g.enabled ? html`<div class="alert ok">✅ <b>Connected.</b> Android customers see "Add to Google Wallet" on their rewards page.</div>`
+            : html`<div class="alert warn">Not connected yet. Missing: ${g.missing.join(', ')}.</div>`}
+          ${g.issuerId || g.serviceAccountEmail ? html`<dl class="kv"><dt>Issuer ID</dt><dd>${g.issuerId || '—'}</dd><dt>Key file</dt><dd>${g.serviceAccountEmail || '—'}</dd></dl>` : ''}
+          ${fromEnv ? html`<p class="hint">These keys are set in the server's environment settings, so they're changed there, not here.</p>`
+            : !isOwner() ? ownerNote()
+            : html`<form id="gform" class="section-gap">
+              <div class="form-error hidden"></div>
+              <div class="field"><label for="g_issuer">Issuer ID</label><input id="g_issuer" inputmode="numeric" autocomplete="off" placeholder="${g.issuerId || 'e.g. 3388000000012345678'}"><div class="hint">From the Google Pay &amp; Wallet Console → Google Wallet API.</div></div>
+              <div class="field"><label for="g_file">Service account key file (.json)</label><input id="g_file" type="file" accept=".json,application/json"><div class="hint">${g.serviceAccountEmail ? 'Already uploaded. Choose a file only to replace it.' : 'The file Google Cloud downloads when you create a JSON key.'} It's stored safely on the server and never shown again.</div></div>
+              <div class="row"><button class="btn btn-primary" type="submit">Save</button>
+                ${g.serviceAccountEmail ? html`<button class="btn btn-ghost" type="button" id="g_test">Test connection</button><button class="btn btn-ghost" type="button" id="g_remove">Disconnect</button>` : ''}</div>
+            </form>`}
+        </div>
+        <div class="card"><h2>How to get the Google keys</h2>
+          <p class="muted small">Sign in with the business's Google account. About 20 minutes.</p>
+          <ol class="howto small">
+            ${step('1.', html`Open the <a href="https://pay.google.com/business/console" target="_blank" rel="noopener">Google Pay &amp; Wallet Console</a>, set up the business profile, open <b>Google Wallet API</b> and copy the <b>Issuer ID</b>.`)}
+            ${step('2.', html`In <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud</a>, create a project (e.g. "Classic Rewards").`)}
+            ${step('3.', html`Turn on the <a href="https://console.cloud.google.com/apis/library/walletobjects.googleapis.com" target="_blank" rel="noopener">Google Wallet API</a> (click Enable).`)}
+            ${step('4.', html`Go to <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener">Service accounts</a> → <b>Create service account</b> (name it "rewards-wallet") → open it → <b>Keys → Add key → JSON</b>. A .json file downloads.`)}
+            ${step('5.', html`Back in the Wallet Console → <b>Users</b>, invite the service account's email (ends in iam.gserviceaccount.com) as <b>Developer</b>.`)}
+            ${step('6.', html`Here: paste the Issuer ID, choose the .json file, <b>Save</b>, then <b>Test connection</b>.`)}
+            ${step('7.', html`In the Wallet Console, <b>request publishing access</b>. Until Google approves it (usually a few days), only test accounts added in the console can save the card.`)}
+          </ol>
+        </div>
+        <div class="card"><h2>Apple Wallet <span class="small muted">(iPhone) · $99/year Apple Developer account</span></h2>
+          ${w.apple.enabled ? html`<div class="alert ok">✅ <b>Connected.</b> iPhone customers see "Add to Apple Wallet".</div>`
+            : html`<div class="alert info">Not set up yet. It needs an Apple Developer account in the business's name. Setup steps are in the README ("Phone wallet cards").</div>`}
+        </div>
+      </div>`);
+    const form = document.getElementById('gform'); if (!form) return;
+    const err = form.querySelector('.form-error');
+    const showErr = (m) => { err.textContent = m; err.classList.toggle('hidden', !m); };
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); showErr('');
+      const issuerId = document.getElementById('g_issuer').value.trim();
+      const file = document.getElementById('g_file').files[0];
+      if (file && file.size > 16000) { showErr('That file is too big to be a Google key file.'); return; }
+      const serviceAccountJson = file ? await file.text() : '';
+      if (!issuerId && !serviceAccountJson) { showErr('Enter the Issuer ID and/or choose the key file.'); return; }
+      try {
+        const out = await api('/admin/wallet/google', { method: 'PUT', body: { issuerId, serviceAccountJson } });
+        toast(out.google.enabled ? 'Google Wallet connected' : 'Saved', 'ok');
+        walletPage();
+      } catch (ex) { showErr(ex.message); }
+    });
+    document.getElementById('g_test')?.addEventListener('click', async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Testing…'; showErr('');
+      try { await api('/admin/wallet/google/test', { method: 'POST', body: {} }); toast('✅ Google accepted the key. The connection works.', 'ok'); }
+      catch (ex) { showErr(ex.message); }
+      e.target.disabled = false; e.target.textContent = 'Test connection';
+    });
+    document.getElementById('g_remove')?.addEventListener('click', async () => {
+      const ok = await modal({ title: 'Disconnect Google Wallet?', danger: true, submitLabel: 'Disconnect',
+        body: 'The "Add to Google Wallet" button disappears and the saved key is deleted. Cards customers already saved stop updating.',
+        onSubmit: () => api('/admin/wallet/google', { method: 'DELETE' }) });
+      if (ok) { toast('Disconnected', 'ok'); walletPage(); }
+    });
+  }
+
   // ---------- settings ----------
   async function settings() {
     const { settings: s, wallet: w } = await api('/admin/settings');
@@ -375,7 +445,7 @@
         <div class="card"><h2>Phone wallet cards</h2>
           ${walletRow('Apple Wallet', w.apple, w.apple.autoUpdate ? 'On. Cards update themselves when stamps change.' : 'On, but cards only update when re-added: set PUBLIC_URL to the https address.')}
           ${walletRow('Google Wallet', w.google)}
-          <p class="hint">Set up with keys from Apple and Google (see the README, "Phone wallet cards"). Customers never download an app.</p></div>
+          <p class="hint"><a href="#wallet">Set up wallet cards →</a> Customers never download an app.</p></div>
         ${isOwner() ? html`<div class="card"><h2>Save</h2><p class="muted small">Changes apply immediately and are recorded in the audit log.</p><button class="btn btn-primary btn-block" type="submit">Save settings</button></div>` : ''}
       </form>`);
     document.getElementById('sform').addEventListener('submit', async (e) => {

@@ -26,7 +26,7 @@ Try it with sample data (a cashier, a manager, 12 customers and 60 days of visit
 
 ```bash
 npm run seed-demo   # cashier@demo.test, manager@demo.test, ana@demo.test
-npm test            # 24 tests: permissions, QR security, fraud limits, voids, stamp expiry, wallet cards
+npm test            # 25 tests: permissions, QR security, fraud limits, voids, stamp expiry, wallet cards
 ```
 
 ### Settings (environment variables)
@@ -73,7 +73,7 @@ The wallet card shows a fixed QR code. A cashier can scan it to **add a stamp** 
 3. Download Apple's **WWDR G4** intermediate certificate and convert it the same way to `wwdr.pem`.
 4. Set `APPLE_PASS_TYPE_ID`, `APPLE_TEAM_ID` (10 characters, top right of the developer site), `APPLE_PASS_CERT` (contents of pass.pem), `APPLE_PASS_KEY` (contents of pass.key), `APPLE_WWDR_CERT` (contents of wwdr.pem), and `PUBLIC_URL`. Values may be the PEM text, base64 of it, or a file path.
 
-**Google Wallet** (free):
+**Google Wallet** (free). Easiest: Admin → **📲 Wallet cards**, where the owner pastes the Issuer ID, uploads the key file and clicks **Test connection** (no environment variables needed; the key is stored on the server and never shown again). Or set it with environment variables:
 1. pay.google.com/business/console → create a Google Wallet issuer account; note the **Issuer ID**.
 2. In Google Cloud, enable the **Google Wallet API**, create a service account, and download its JSON key. In the Wallet console → Users, invite the service account's email as a Developer.
 3. Set `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_SERVICE_ACCOUNT` (the JSON, base64 of it, or a file path) and `PUBLIC_URL` (must be https).

@@ -225,3 +225,84 @@ test('wallet buttons stay hidden until keys are set', async () => {
   assert.ok(w.apple.missing.includes('APPLE_PASS_TYPE_ID'));
   assert.equal(w.google.enabled, false);
 });
+
+test('owner connects Google Wallet by uploading the key file in Admin; the key never comes back', async () => {
+  const db = open(':memory:');
+  const t = now();
+  for (const [role, email] of [['owner', 'o@t.test'], ['manager', 'm@t.test']]) {
+    db.prepare('INSERT INTO users (role, email, first_name, last_name, password_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+      .run(role, email, role, 'X', sec.hashPassword('Passw0rd!'), t, t);
+  }
+  const app = createApp({ db, qrSecret: SECRET, publicUrl: 'https://rewards.example.com', walletEnv: {}, log: { error() {}, warn() {}, log() {} } });
+  app.locals.wallet.sync = () => {};
+  let server; await new Promise((r) => { server = app.listen(0, r); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const realFetch = globalThis.fetch;
+  try {
+    const mk = () => { let cookie = ''; return async (method, p, body) => {
+      const h = { 'X-Requested-With': 'GCWRewards' }; if (cookie) h.Cookie = cookie;
+      if (body !== undefined) h['Content-Type'] = 'application/json';
+      const res = await realFetch(base + p, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined, redirect: 'manual' });
+      const set = res.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
+      const text = await res.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
+      return { status: res.status, body: json, headers: res.headers };
+    }; };
+    const owner = mk(); await owner('POST', '/api/auth/login', { email: 'o@t.test', password: 'Passw0rd!' });
+    const mgr = mk(); await mgr('POST', '/api/auth/login', { email: 'm@t.test', password: 'Passw0rd!' });
+    assert.equal((await owner('GET', '/api/admin/wallet')).body.google.enabled, false);
+
+    const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const keyFile = JSON.stringify({ type: 'service_account', project_id: 'p', private_key_id: 'abc', private_key: pem, client_email: 'rewards-wallet@p.iam.gserviceaccount.com' });
+
+    assert.equal((await mgr('PUT', '/api/admin/wallet/google', { issuerId: '3388000000012345678', serviceAccountJson: keyFile })).status, 403, 'owner only');
+    assert.equal((await owner('PUT', '/api/admin/wallet/google', { issuerId: 'abc' })).status, 400);
+    assert.equal((await owner('PUT', '/api/admin/wallet/google', { serviceAccountJson: '{"type":"user"}' })).status, 400);
+    assert.equal((await owner('PUT', '/api/admin/wallet/google', { serviceAccountJson: 'not json' })).status, 400);
+    const bad = JSON.stringify({ ...JSON.parse(keyFile), private_key: '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n' });
+    assert.equal((await owner('PUT', '/api/admin/wallet/google', { serviceAccountJson: bad })).status, 400);
+
+    const ok = await owner('PUT', '/api/admin/wallet/google', { issuerId: '3388000000012345678', serviceAccountJson: keyFile });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.google.enabled, true);
+    assert.equal(ok.body.google.serviceAccountEmail, 'rewards-wallet@p.iam.gserviceaccount.com');
+    for (const p of ['/api/admin/wallet', '/api/admin/settings', '/api/admin/audit']) {
+      assert.doesNotMatch(JSON.stringify((await owner('GET', p)).body), /PRIVATE KEY/, p + ' must not reveal the key');
+    }
+
+    // The test button asks Google for a token with the key (Google is faked here).
+    globalThis.fetch = async (url, opts) => {
+      if (String(url).startsWith('https://oauth2.googleapis.com/token')) {
+        const assertion = new URLSearchParams(opts.body).get('assertion');
+        const [h, b, s] = assertion.split('.');
+        const good = crypto.verify('RSA-SHA256', Buffer.from(`${h}.${b}`), privateKey, Buffer.from(s, 'base64url'));
+        return new Response(JSON.stringify(good ? { access_token: 'tok', expires_in: 3600 } : { error: 'invalid_grant' }), { status: good ? 200 : 400 });
+      }
+      return realFetch(url, opts);
+    };
+    assert.equal((await owner('POST', '/api/admin/wallet/google/test', {})).status, 200);
+    globalThis.fetch = async (url, opts) => (String(url).startsWith('https://oauth2') ? new Response('{}', { status: 400 }) : realFetch(url, opts));
+    const refused = await owner('POST', '/api/admin/wallet/google/test', {});
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error, /Google refused/);
+    globalThis.fetch = realFetch;
+
+    // Customers now get the Google button, and the save link is signed with the uploaded key.
+    const cust = mk();
+    await cust('POST', '/api/auth/signup', { firstName: 'G', lastName: 'W', email: 'g@t.test', phone: '8185551212', password: 'secret123', agree: true });
+    assert.equal((await cust('GET', '/api/me/dashboard')).body.wallet.google, true);
+    const save = await cust('GET', '/api/me/wallet/google');
+    assert.equal(save.status, 302);
+    const [h, b, s] = save.headers.get('location').split('/save/')[1].split('.');
+    assert.ok(crypto.verify('RSA-SHA256', Buffer.from(`${h}.${b}`), privateKey, Buffer.from(s, 'base64url')));
+
+    // Survives a restart (stored on the server), and can be disconnected.
+    const app2 = createApp({ db, qrSecret: SECRET, publicUrl: 'https://rewards.example.com', walletEnv: {}, log: { error() {} } });
+    assert.equal(app2.locals.wallet.google.enabled, true);
+    assert.equal((await owner('DELETE', '/api/admin/wallet/google')).body.google.enabled, false);
+    assert.equal((await cust('GET', '/api/me/dashboard')).body.wallet.google, false);
+  } finally {
+    globalThis.fetch = realFetch;
+    server.close();
+  }
+});
