@@ -349,6 +349,7 @@
   async function walletPage() {
     const w = await api('/admin/wallet');
     const g = w.google;
+    const a = w.apple;
     const fromEnv = g.source === 'environment';
     const step = (n, body) => html`<li>${body}</li>`;
     set(html`<h1>Wallet cards</h1>
@@ -381,10 +382,76 @@
           </ol>
         </div>
         <div class="card"><h2>Apple Wallet <span class="small muted">(iPhone) · $99/year Apple Developer account</span></h2>
-          ${w.apple.enabled ? html`<div class="alert ok">✅ <b>Connected.</b> iPhone customers see "Add to Apple Wallet".</div>`
-            : html`<div class="alert info">Not set up yet. It needs an Apple Developer account in the business's name. Setup steps are in the README ("Phone wallet cards").</div>`}
+          ${a.enabled ? html`<div class="alert ok">✅ <b>Connected.</b> iPhone customers see "Add to Apple Wallet" on their rewards page.</div>`
+            : html`<div class="alert warn">Not connected yet.${a.missing.length && a.source ? html` Missing: ${a.missing.join(', ')}.` : ''}</div>`}
+          ${a.enabled && !a.autoUpdate ? html`<div class="alert info">Cards only update when re-added until the site has its https address (PUBLIC_URL).</div>` : ''}
+          ${a.passTypeId ? html`<dl class="kv"><dt>Pass Type ID</dt><dd>${a.passTypeId}</dd><dt>Team ID</dt><dd>${a.teamId || '—'}</dd>
+            ${a.certExpires ? html`<dt>Certificate expires</dt><dd>${fmt.date(a.certExpires)}${a.certExpires - Date.now() < 30 * 864e5 ? html` <span class="badge">renew soon</span>` : ''}</dd>` : ''}</dl>` : ''}
+          ${a.source === 'environment' ? html`<p class="hint">These keys are set in the server's environment settings, so they're changed there, not here.</p>`
+            : !isOwner() ? ownerNote()
+            : html`<div class="section-gap">
+              <div class="form-error hidden" id="a_err"></div>
+              <div class="field"><label>Step 3 · Request file for Apple</label>
+                <div class="row"><button class="btn btn-ghost" type="button" id="a_csr">⬇️ Download request file</button></div>
+                <div class="hint">${a.requestMade ? 'Already made. Downloading again gives the same file.' : 'The website makes it for you. No Mac needed.'}</div></div>
+              <form id="aform"><div class="field"><label for="a_file">Step 5 · Certificate from Apple (pass.cer)</label><input id="a_file" type="file" accept=".cer,.crt,.pem">
+                <div class="hint">The Pass Type ID and Team ID are read from it automatically.</div></div>
+                <div class="row"><button class="btn btn-primary" type="submit">Upload</button>
+                  ${a.passTypeId ? html`<button class="btn btn-ghost" type="button" id="a_test">Test connection</button><button class="btn btn-ghost" type="button" id="a_remove">Disconnect</button>` : ''}</div></form>
+              ${a.needsWwdr ? html`<form id="wform" class="section-gap"><div class="alert info">One more file: the website couldn't download Apple's "WWDR G4" certificate by itself. Download <a href="https://www.apple.com/certificateauthority/AppleWWDRCAG4.cer" target="_blank" rel="noopener">AppleWWDRCAG4.cer</a> and upload it here.</div>
+                <div class="field"><input id="w_file" type="file" accept=".cer,.crt,.pem"></div><button class="btn btn-primary" type="submit">Upload</button></form>` : ''}
+            </div>`}
+        </div>
+        <div class="card"><h2>How to set up Apple Wallet</h2>
+          <p class="muted small">Sign in with the business's Apple account. About 15 minutes once the developer account is approved.</p>
+          <ol class="howto small">
+            ${step('1.', html`Join the <a href="https://developer.apple.com/programs/enroll/" target="_blank" rel="noopener">Apple Developer Program</a> as an <b>Organization</b>, in the car wash's name ($99/year). Apple asks for the business's free <b>D-U-N-S number</b>. Approval takes a few days to about 2 weeks.`)}
+            ${step('2.', html`Open <a href="https://developer.apple.com/account/resources/identifiers/add/passTypeId" target="_blank" rel="noopener">Identifiers → Pass Type IDs</a>. Description: <b>Classic Rewards</b>. Identifier: <b>pass.com.glendalecarwash.rewards</b>. Click <b>Continue</b>, then <b>Register</b>.`)}
+            ${step('3.', html`Here: click <b>Download request file</b>. A file named ClassicRewards.certSigningRequest downloads.`)}
+            ${step('4.', html`Open <a href="https://developer.apple.com/account/resources/certificates/add" target="_blank" rel="noopener">Certificates → +</a>, choose <b>Pass Type ID Certificate</b>, pick the Pass Type ID from step 2, upload the request file from step 3, then click <b>Download</b>. You get <b>pass.cer</b>.`)}
+            ${step('5.', html`Here: choose <b>pass.cer</b>, click <b>Upload</b>, then <b>Test connection</b>.`)}
+            ${step('6.', html`Optional, for the "you're nearby" alert: on <a href="#locations">Locations</a>, stand at each car wash and tap <b>📍 I'm here</b>.`)}
+            ${step('7.', html`Apple's certificate lasts about a year (the date is shown here). To renew, repeat steps 3–5. Customers keep their cards.`)}
+          </ol>
+          <p class="hint">No review needed: as soon as it's connected, every iPhone customer can add the card.</p>
         </div>
       </div>`);
+    const toB64 = async (file) => { const b = new Uint8Array(await file.arrayBuffer()); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
+    const aErr = document.getElementById('a_err');
+    const showAErr = (m) => { if (aErr) { aErr.textContent = m; aErr.classList.toggle('hidden', !m); } };
+    document.getElementById('a_csr')?.addEventListener('click', async () => {
+      showAErr('');
+      try {
+        const { csr, fileName } = await api('/admin/wallet/apple/request', { method: 'POST', body: {} });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([csr], { type: 'application/pkcs10' })); link.download = fileName;
+        document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+        toast('Request file downloaded. Now upload it at Apple (step 4).', 'ok');
+      } catch (ex) { showAErr(ex.message); }
+    });
+    const certUpload = (formId, inputId, url, done) => document.getElementById(formId)?.addEventListener('submit', async (e) => {
+      e.preventDefault(); showAErr('');
+      const file = document.getElementById(inputId).files[0];
+      if (!file) { showAErr('Choose the certificate file first.'); return; }
+      if (file.size > 8000) { showAErr('That file is too big to be a certificate.'); return; }
+      const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+      try { const out = await api(url, { method: 'PUT', body: { certificate: await toB64(file) } }); toast(done(out), 'ok'); walletPage(); }
+      catch (ex) { showAErr(ex.message); btn.disabled = false; }
+    });
+    certUpload('aform', 'a_file', '/admin/wallet/apple', (out) => out.apple.enabled ? '✅ Apple Wallet connected' : 'Certificate saved');
+    certUpload('wform', 'w_file', '/admin/wallet/apple/wwdr', (out) => out.apple.enabled ? '✅ Apple Wallet connected' : 'Saved');
+    document.getElementById('a_test')?.addEventListener('click', async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Testing…'; showAErr('');
+      try { const out = await api('/admin/wallet/apple/test', { method: 'POST', body: {} }); toast('✅ Apple Wallet works. Certificate good until ' + fmt.date(out.certExpires) + '.', 'ok'); }
+      catch (ex) { showAErr(ex.message); }
+      e.target.disabled = false; e.target.textContent = 'Test connection';
+    });
+    document.getElementById('a_remove')?.addEventListener('click', async () => {
+      const ok = await modal({ title: 'Disconnect Apple Wallet?', danger: true, submitLabel: 'Disconnect',
+        body: 'The "Add to Apple Wallet" button disappears and the saved certificate and key are deleted. Cards customers already saved stop updating.',
+        onSubmit: () => api('/admin/wallet/apple', { method: 'DELETE' }) });
+      if (ok) { toast('Disconnected', 'ok'); walletPage(); }
+    });
     const form = document.getElementById('gform'); if (!form) return;
     const err = form.querySelector('.form-error');
     const showErr = (m) => { err.textContent = m; err.classList.toggle('hidden', !m); };

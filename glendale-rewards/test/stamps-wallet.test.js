@@ -222,7 +222,7 @@ test('wallet buttons stay hidden until keys are set', async () => {
   const app = createApp({ db, qrSecret: SECRET, walletEnv: {}, log: { error() {} } });
   const w = app.locals.wallet;
   assert.equal(w.apple.enabled, false);
-  assert.ok(w.apple.missing.includes('APPLE_PASS_TYPE_ID'));
+  assert.ok(w.apple.missing.includes('Pass Type ID'));
   assert.equal(w.google.enabled, false);
 });
 
@@ -301,6 +301,122 @@ test('owner connects Google Wallet by uploading the key file in Admin; the key n
     assert.equal(app2.locals.wallet.google.enabled, true);
     assert.equal((await owner('DELETE', '/api/admin/wallet/google')).body.google.enabled, false);
     assert.equal((await cust('GET', '/api/me/dashboard')).body.wallet.google, false);
+  } finally {
+    globalThis.fetch = realFetch;
+    server.close();
+  }
+});
+
+test('owner connects Apple Wallet from Admin: the site makes the request file, the owner uploads pass.cer', async () => {
+  const db = open(':memory:');
+  const t = now();
+  for (const [role, email] of [['owner', 'o@t.test'], ['manager', 'm@t.test']]) {
+    db.prepare('INSERT INTO users (role, email, first_name, last_name, password_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+      .run(role, email, role, 'X', sec.hashPassword('Passw0rd!'), t, t);
+  }
+  const quiet = { error() {}, warn() {}, log() {} };
+  const app = createApp({ db, qrSecret: SECRET, publicUrl: 'https://rewards.example.com', walletEnv: {}, log: quiet });
+  app.locals.wallet.sync = () => {};
+  let server; await new Promise((r) => { server = app.listen(0, r); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const realFetch = globalThis.fetch;
+  const wwdr = selfSigned('Apple Worldwide Developer Relations Certification Authority');
+  const otherCa = selfSigned('Someone Else CA');
+  const wwdrDer = Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(wwdr.cert)).getBytes(), 'binary');
+  let appleOnline = false;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://www.apple.com/')) return appleOnline ? new Response(wwdrDer) : new Response('down', { status: 503 });
+    return realFetch(url, opts);
+  };
+  // What Apple does with the request file: a certificate for the same public key, naming the Pass Type ID and Team ID.
+  const appleSigns = (csrPem, { uid = 'pass.com.glendalecarwash.rewards', ca = wwdr } = {}) => {
+    const csr = forge.pki.certificationRequestFromPem(csrPem);
+    assert.ok(csr.verify(), 'request file is self-signed');
+    const c = forge.pki.createCertificate();
+    c.publicKey = csr.publicKey; c.serialNumber = '01' + crypto.randomBytes(6).toString('hex');
+    c.validity.notBefore = new Date(Date.now() - DAY); c.validity.notAfter = new Date(Date.now() + 365 * DAY);
+    const subj = [{ name: 'commonName', value: 'Pass Type ID: ' + uid }, { shortName: 'OU', value: 'ABCDE12345' }];
+    if (uid) subj.unshift({ type: '0.9.2342.19200300.100.1.1', value: uid });
+    c.setSubject(subj); c.setIssuer([{ name: 'commonName', value: ca.cn }]);
+    c.sign(ca.key, forge.md.sha256.create());
+    return Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(c)).getBytes(), 'binary').toString('base64'); // a .cer file
+  };
+  const b64 = (pem) => Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(forge.pki.certificateFromPem(pem))).getBytes(), 'binary').toString('base64');
+  try {
+    const mk = () => { let cookie = ''; return async (method, p, body) => {
+      const h = { 'X-Requested-With': 'GCWRewards' }; if (cookie) h.Cookie = cookie;
+      if (body !== undefined) h['Content-Type'] = 'application/json';
+      const res = await realFetch(base + p, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined, redirect: 'manual' });
+      const set = res.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
+      const buf = Buffer.from(await res.arrayBuffer()); let json; try { json = JSON.parse(buf.toString()); } catch { json = buf; }
+      return { status: res.status, body: json, headers: res.headers };
+    }; };
+    const owner = mk(); await owner('POST', '/api/auth/login', { email: 'o@t.test', password: 'Passw0rd!' });
+    const mgr = mk(); await mgr('POST', '/api/auth/login', { email: 'm@t.test', password: 'Passw0rd!' });
+    assert.equal((await owner('GET', '/api/admin/wallet')).body.apple.enabled, false);
+    assert.equal((await mgr('POST', '/api/admin/wallet/apple/request', {})).status, 403, 'owner only');
+
+    // A certificate from some other request is refused.
+    const stranger = forge.pki.createCertificationRequest();
+    const sk = forge.pki.rsa.generateKeyPair(1024); stranger.publicKey = sk.publicKey; stranger.sign(sk.privateKey);
+    assert.equal((await owner('PUT', '/api/admin/wallet/apple', { certificate: appleSigns(forge.pki.certificationRequestToPem(stranger)) })).status, 400);
+
+    const req1 = await owner('POST', '/api/admin/wallet/apple/request', {});
+    assert.equal(req1.status, 200);
+    assert.match(req1.body.csr, /BEGIN CERTIFICATE REQUEST/);
+    assert.match(req1.body.fileName, /\.certSigningRequest$/);
+    const req2 = await owner('POST', '/api/admin/wallet/apple/request', {});
+    assert.equal(forge.pki.certificationRequestFromPem(req2.body.csr).publicKey.n.toString(16),
+      forge.pki.certificationRequestFromPem(req1.body.csr).publicKey.n.toString(16), 'downloading again gives the same key');
+
+    assert.equal((await owner('PUT', '/api/admin/wallet/apple', { certificate: 'bm90IGEgY2VydA==' })).status, 400);
+    const notPass = await owner('PUT', '/api/admin/wallet/apple', { certificate: appleSigns(req1.body.csr, { uid: null }) });
+    assert.equal(notPass.status, 400); assert.match(notPass.body.error, /Pass Type ID certificate/);
+
+    // Apple's site is unreachable: the certificate is kept and the page asks for the WWDR file.
+    const passCer = appleSigns(req1.body.csr);
+    const up = await owner('PUT', '/api/admin/wallet/apple', { certificate: passCer });
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    assert.equal(up.body.apple.passTypeId, 'pass.com.glendalecarwash.rewards');
+    assert.equal(up.body.apple.teamId, 'ABCDE12345');
+    assert.equal(up.body.apple.needsWwdr, true);
+    assert.equal(up.body.apple.enabled, false);
+    assert.equal((await owner('PUT', '/api/admin/wallet/apple/wwdr', { certificate: b64(otherCa.certPem) })).status, 400, 'wrong CA refused');
+    const w = await owner('PUT', '/api/admin/wallet/apple/wwdr', { certificate: b64(wwdr.certPem) });
+    assert.equal(w.status, 200); assert.equal(w.body.apple.enabled, true);
+    const tested = await owner('POST', '/api/admin/wallet/apple/test', {});
+    assert.equal(tested.status, 200); assert.ok(tested.body.certExpires > Date.now());
+    for (const p of ['/api/admin/wallet', '/api/admin/settings', '/api/admin/audit']) {
+      assert.doesNotMatch(JSON.stringify((await owner('GET', p)).body), /PRIVATE KEY/, p + ' must not reveal the key');
+    }
+
+    // Customers get a pass signed with the server-made key, verifiable up to the WWDR certificate.
+    const cust = mk();
+    await cust('POST', '/api/auth/signup', { firstName: 'A', lastName: 'W', email: 'a@t.test', phone: '8185551313', password: 'secret123', agree: true });
+    assert.equal((await cust('GET', '/api/me/dashboard')).body.wallet.apple, true);
+    const pk = await cust('GET', '/api/me/wallet/apple');
+    assert.equal(pk.status, 200);
+    const files = unzip(pk.body);
+    assert.equal(JSON.parse(files['pass.json']).passTypeIdentifier, 'pass.com.glendalecarwash.rewards');
+    assert.equal(JSON.parse(files['pass.json']).teamIdentifier, 'ABCDE12345');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkpass-'));
+    fs.writeFileSync(path.join(dir, 'manifest.json'), files['manifest.json']);
+    fs.writeFileSync(path.join(dir, 'signature'), files.signature);
+    fs.writeFileSync(path.join(dir, 'ca.pem'), wwdr.certPem);
+    execFileSync('openssl', ['smime', '-verify', '-binary', '-inform', 'DER', '-in', path.join(dir, 'signature'),
+      '-content', path.join(dir, 'manifest.json'), '-CAfile', path.join(dir, 'ca.pem'), '-purpose', 'any', '-out', '/dev/null'], { stdio: 'pipe' });
+    fs.rmSync(dir, { recursive: true });
+
+    // Survives a restart; disconnect removes it.
+    assert.equal(createApp({ db, qrSecret: SECRET, publicUrl: 'https://rewards.example.com', walletEnv: {}, log: quiet }).locals.wallet.apple.enabled, true);
+    assert.equal((await owner('DELETE', '/api/admin/wallet/apple')).body.apple.enabled, false);
+    assert.equal((await cust('GET', '/api/me/dashboard')).body.wallet.apple, false);
+
+    // When apple.com is reachable, the WWDR certificate is fetched automatically: one upload is enough.
+    appleOnline = true;
+    const req3 = await owner('POST', '/api/admin/wallet/apple/request', {});
+    const up2 = await owner('PUT', '/api/admin/wallet/apple', { certificate: appleSigns(req3.body.csr) });
+    assert.equal(up2.status, 200); assert.equal(up2.body.apple.enabled, true); assert.equal(up2.body.apple.needsWwdr, false);
   } finally {
     globalThis.fetch = realFetch;
     server.close();

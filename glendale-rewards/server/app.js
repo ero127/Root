@@ -969,6 +969,39 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
     db.audit(req.user.id, 'wallet.google.remove', null, {}, req.ip);
     res.json(walletStatus());
   });
+  // Apple: the server makes the private key + request file; the owner uploads Apple's pass.cer back.
+  const certBody = (req) => {
+    const c = String(req.body?.certificate || '').trim();
+    if (!c) fail(400, 'Choose the certificate file.');
+    if (c.length > 12000) fail(400, 'That file is too big to be a certificate.');
+    return c;
+  };
+  admin.post('/wallet/apple/request', ownerOnly, (req, res) => {
+    let csr; try { csr = wallet.appleRequest(); } catch (e) { fail(400, e.message); }
+    db.audit(req.user.id, 'wallet.apple.request', null, {}, req.ip);
+    res.json({ csr, fileName: 'ClassicRewards.certSigningRequest' });
+  });
+  admin.put('/wallet/apple', ownerOnly, async (req, res) => {
+    const c = certBody(req);
+    try { await wallet.setAppleCertificate(c); } catch (e) { fail(400, e.message); }
+    db.audit(req.user.id, 'wallet.apple.update', null, { passTypeId: wallet.apple.passTypeId, teamId: wallet.apple.teamId }, req.ip);
+    res.json(walletStatus());
+  });
+  admin.put('/wallet/apple/wwdr', ownerOnly, (req, res) => {
+    const c = certBody(req);
+    try { wallet.setAppleWwdr(c); } catch (e) { fail(400, e.message); }
+    db.audit(req.user.id, 'wallet.apple.wwdr', null, {}, req.ip);
+    res.json(walletStatus());
+  });
+  admin.post('/wallet/apple/test', ownerOnly, (req, res) => {
+    let out; try { out = wallet.testApple(); } catch (e) { fail(400, e.message); }
+    res.json({ ok: true, ...out, ...walletStatus() });
+  });
+  admin.delete('/wallet/apple', ownerOnly, (req, res) => {
+    wallet.clearApple();
+    db.audit(req.user.id, 'wallet.apple.remove', null, {}, req.ip);
+    res.json(walletStatus());
+  });
 
   admin.get('/settings', (req, res) => res.json({
     settings: db.getSettings(),

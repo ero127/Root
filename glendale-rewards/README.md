@@ -26,7 +26,7 @@ Try it with sample data (a cashier, a manager, 12 customers and 60 days of visit
 
 ```bash
 npm run seed-demo   # cashier@demo.test, manager@demo.test, ana@demo.test
-npm test            # 25 tests: permissions, QR security, fraud limits, voids, stamp expiry, wallet cards
+npm test            # 26 tests: permissions, QR security, fraud limits, voids, stamp expiry, wallet cards
 ```
 
 ### Settings (environment variables)
@@ -67,7 +67,9 @@ The wallet buttons only appear on the rewards page once the keys below are set. 
 
 The wallet card shows a fixed QR code. A cashier can scan it to **add a stamp** (cooldown and daily limits still apply), but a **free wash needs the live, single-use code** from the rewards page (the back of the card links there). Managers can still redeem from a wallet card. Revoking a customer's QR codes also replaces their wallet card.
 
-**Apple Wallet** (needs an Apple Developer account, $99/year):
+**Apple Wallet** (needs an Apple Developer account in the business's name, $99/year). Easiest: Admin → **📲 Wallet cards**, which has the steps. The owner registers a Pass Type ID at Apple, clicks **Download request file** (the server makes the private key, which never leaves it), uploads that file to Apple, and uploads the `pass.cer` Apple gives back. The Pass Type ID and Team ID are read from the certificate, and Apple's WWDR G4 certificate is downloaded automatically (or uploaded there if apple.com can't be reached). No Mac or command line needed. The certificate lasts about a year: renew by repeating those steps.
+
+Or set it with environment variables (these win over the Admin setup):
 1. developer.apple.com → Certificates, IDs & Profiles → Identifiers → **Pass Type IDs** → add one, e.g. `pass.com.glendalecarwash.rewards`.
 2. Create a certificate for it (upload a CSR made in Keychain Access or with `openssl req -new -newkey rsa:2048 -nodes -keyout pass.key -out pass.csr -subj "/CN=Classic Rewards"`), download `pass.cer`, and convert it: `openssl x509 -inform der -in pass.cer -out pass.pem`.
 3. Download Apple's **WWDR G4** intermediate certificate and convert it the same way to `wwdr.pem`.

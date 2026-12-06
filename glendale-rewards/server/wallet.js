@@ -70,27 +70,68 @@ function createWallet({ db, env = process.env, publicUrl, describe, log = consol
     created_at  INTEGER NOT NULL,
     PRIMARY KEY (device_id, serial))`);
 
+  db.exec('CREATE TABLE IF NOT EXISTS wallet_secrets (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)');
+  const secret = (k) => db.prepare('SELECT value FROM wallet_secrets WHERE key = ?').get(k)?.value || null;
+  const putSecret = (k, v) => db.prepare('INSERT OR REPLACE INTO wallet_secrets (key, value, updated_at) VALUES (?,?,?)').run(k, v, Date.now());
+
   // ---------- Apple ----------
-  const apple = {
-    passTypeId: env.APPLE_PASS_TYPE_ID, teamId: env.APPLE_TEAM_ID,
-    cert: readPem(env.APPLE_PASS_CERT), key: readPem(env.APPLE_PASS_KEY), keyPassword: env.APPLE_PASS_KEY_PASSWORD || '',
-    wwdr: readPem(env.APPLE_WWDR_CERT),
-  };
+  // Keys come from environment variables, or from the owner's setup in Admin → Wallet cards:
+  // the server makes the private key and the request file (CSR), the owner uploads Apple's pass.cer back.
   const APPLE_VARS = { passTypeId: 'APPLE_PASS_TYPE_ID', teamId: 'APPLE_TEAM_ID', cert: 'APPLE_PASS_CERT', key: 'APPLE_PASS_KEY', wwdr: 'APPLE_WWDR_CERT' };
-  const appleMissing = Object.keys(APPLE_VARS).filter((k) => !apple[k]).map((k) => APPLE_VARS[k]);
+  const APPLE_NAMES = { passTypeId: 'Pass Type ID', teamId: 'Team ID', cert: 'pass certificate (pass.cer)', key: 'private key (download the request file again)', wwdr: 'Apple WWDR certificate' };
+  const appleFromEnv = Object.values(APPLE_VARS).some((v) => env[v]);
+  const apple = {}; let appleMissing = []; let appleEnabled = false;
   let appleKey = null; let appleCert = null; let wwdrCert = null;
-  if (!appleMissing.length) {
-    try {
-      appleKey = apple.keyPassword ? forge.pki.decryptRsaPrivateKey(apple.key, apple.keyPassword) : forge.pki.privateKeyFromPem(apple.key);
-      appleCert = forge.pki.certificateFromPem(apple.cert);
-      wwdrCert = forge.pki.certificateFromPem(apple.wwdr);
-      if (!appleKey) throw new Error('could not read the key (wrong APPLE_PASS_KEY_PASSWORD?)');
-    } catch (e) {
-      appleMissing.push('valid certificate/key: ' + e.message);
-      log.error('Apple Wallet disabled: ' + e.message);
+  function loadApple() {
+    Object.assign(apple, appleFromEnv ? {
+      passTypeId: env.APPLE_PASS_TYPE_ID, teamId: env.APPLE_TEAM_ID,
+      cert: readPem(env.APPLE_PASS_CERT), key: readPem(env.APPLE_PASS_KEY), keyPassword: env.APPLE_PASS_KEY_PASSWORD || '',
+      wwdr: readPem(env.APPLE_WWDR_CERT),
+    } : {
+      passTypeId: secret('apple_pass_type_id'), teamId: secret('apple_team_id'),
+      cert: secret('apple_cert'), key: secret('apple_key'), keyPassword: '', wwdr: secret('apple_wwdr'),
+    });
+    const names = appleFromEnv ? APPLE_VARS : APPLE_NAMES;
+    appleMissing = Object.keys(APPLE_VARS).filter((k) => !apple[k]).map((k) => names[k]);
+    appleKey = null; appleCert = null; wwdrCert = null;
+    if (!appleMissing.length) {
+      try {
+        appleKey = apple.keyPassword ? forge.pki.decryptRsaPrivateKey(apple.key, apple.keyPassword) : forge.pki.privateKeyFromPem(apple.key);
+        appleCert = forge.pki.certificateFromPem(apple.cert);
+        wwdrCert = forge.pki.certificateFromPem(apple.wwdr);
+        if (!appleKey) throw new Error('could not read the key (wrong APPLE_PASS_KEY_PASSWORD?)');
+      } catch (e) {
+        appleMissing.push('valid certificate/key: ' + e.message);
+        log.error('Apple Wallet disabled: ' + e.message);
+      }
     }
+    appleEnabled = appleMissing.length === 0;
   }
-  const appleEnabled = appleMissing.length === 0;
+  loadApple();
+  const APPLE_WWDR_URL = 'https://www.apple.com/certificateauthority/AppleWWDRCAG4.cer';
+  // Accepts PEM text or the raw/base64 bytes of a .cer file.
+  function parseCert(input) {
+    const str = Buffer.isBuffer(input) ? null : String(input || '').trim();
+    const raw = str === null ? input : Buffer.from(str, str.startsWith('-----BEGIN') ? 'utf8' : 'base64');
+    if (!raw.length) throw new Error('Choose the certificate file.');
+    const text = raw.toString('utf8');
+    try {
+      return text.includes('-----BEGIN CERTIFICATE') ? forge.pki.certificateFromPem(text) : forge.pki.certificateFromAsn1(forge.asn1.fromDer(raw.toString('binary')));
+    } catch { throw new Error('That file is not a certificate. Upload the .cer file Apple gave you.'); }
+  }
+  const sameKey = (cert, keyPem) => {
+    if (!keyPem) return false;
+    try { const k = forge.pki.privateKeyFromPem(keyPem); return k.n.equals(cert.publicKey.n) && k.e.equals(cert.publicKey.e); } catch { return false; }
+  };
+  const issuedBy = (wwdrPem, cert) => { try { return forge.pki.certificateFromPem(wwdrPem).verify(cert); } catch { return false; } };
+  async function fetchWwdr(cert) {
+    try {
+      const r = await fetch(APPLE_WWDR_URL, { signal: AbortSignal.timeout(15000) });
+      if (!r.ok) return null;
+      const pem = forge.pki.certificateToPem(parseCert(Buffer.from(await r.arrayBuffer())));
+      return issuedBy(pem, cert) ? pem : null;
+    } catch { return null; }
+  }
   const appleWebService = publicUrl && publicUrl.startsWith('https://') ? publicUrl.replace(/\/$/, '') + '/wallet' : null;
 
   function signManifest(manifest) {
@@ -189,8 +230,6 @@ function createWallet({ db, env = process.env, publicUrl, describe, log = consol
   // ---------- Google ----------
   // Keys come from environment variables, or from what the owner uploaded in Admin → Wallet cards
   // (stored in wallet_secrets, never sent back to the browser). Environment variables win.
-  db.exec('CREATE TABLE IF NOT EXISTS wallet_secrets (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)');
-  const secret = (k) => db.prepare('SELECT value FROM wallet_secrets WHERE key = ?').get(k)?.value || null;
   let gToken = null; // cached Google sign-in token
   const google = {}; let googleMissing = []; let googleEnabled = false; let googleSource = null;
   function loadGoogle() {
@@ -338,7 +377,69 @@ function createWallet({ db, env = process.env, publicUrl, describe, log = consol
   });
 
   return {
-    apple: { enabled: appleEnabled, missing: appleMissing, autoUpdate: !!appleWebService },
+    get apple() {
+      return { enabled: appleEnabled, missing: appleMissing, autoUpdate: !!appleWebService, source: appleFromEnv ? 'environment' : (apple.cert || secret('apple_pending_key') ? 'admin' : null),
+        passTypeId: apple.passTypeId || null, teamId: apple.teamId || null, certExpires: appleCert ? appleCert.validity.notAfter.getTime() : null,
+        requestMade: !!secret('apple_pending_key'), needsWwdr: !appleFromEnv && !!apple.cert && !apple.wwdr };
+    },
+    // Step 1 of the owner's setup: a private key that stays on the server, and the request file for Apple.
+    appleRequest() {
+      if (appleFromEnv) throw new Error('Apple Wallet is set in the server settings (environment). Change it there.');
+      let keyPem = secret('apple_pending_key');
+      if (!keyPem) {
+        keyPem = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' });
+        putSecret('apple_pending_key', keyPem);
+      }
+      const key = forge.pki.privateKeyFromPem(keyPem);
+      const csr = forge.pki.createCertificationRequest();
+      csr.publicKey = forge.pki.setRsaPublicKey(key.n, key.e);
+      csr.setSubject([{ name: 'commonName', value: 'Classic Rewards' }]);
+      csr.sign(key, forge.md.sha256.create());
+      return forge.pki.certificationRequestToPem(csr);
+    },
+    // Step 2: the pass.cer Apple made from that request. Pass Type ID and Team ID are read from it.
+    async setAppleCertificate(input) {
+      if (appleFromEnv) throw new Error('Apple Wallet is set in the server settings (environment). Change it there.');
+      const cert = parseCert(input);
+      const pending = secret('apple_pending_key'); const current = secret('apple_key');
+      const keyPem = sameKey(cert, pending) ? pending : sameKey(cert, current) ? current : null;
+      if (!keyPem) throw new Error('This certificate was made from a different request file. Click "Download request file" here, upload that file to Apple, and use the certificate Apple gives you for it.');
+      const passTypeId = cert.subject.getField({ type: '0.9.2342.19200300.100.1.1' })?.value;
+      const teamId = cert.subject.getField('OU')?.value;
+      if (!passTypeId || !passTypeId.startsWith('pass.')) throw new Error('This is not a Pass Type ID certificate. Make it from Identifiers → Pass Type IDs on the Apple Developer site.');
+      if (!teamId) throw new Error('The certificate has no Team ID in it.');
+      if (cert.validity.notAfter.getTime() < Date.now()) throw new Error('This certificate has expired. Make a new one at Apple.');
+      let wwdr = apple.wwdr && !appleFromEnv && issuedBy(apple.wwdr, cert) ? apple.wwdr : null;
+      if (!wwdr) wwdr = await fetchWwdr(cert);
+      putSecret('apple_key', keyPem); putSecret('apple_cert', forge.pki.certificateToPem(cert));
+      putSecret('apple_pass_type_id', passTypeId); putSecret('apple_team_id', teamId);
+      if (wwdr) putSecret('apple_wwdr', wwdr); else db.prepare("DELETE FROM wallet_secrets WHERE key = 'apple_wwdr'").run();
+      db.prepare("DELETE FROM wallet_secrets WHERE key = 'apple_pending_key'").run();
+      loadApple();
+    },
+    // Only if the server couldn't download Apple's WWDR certificate itself.
+    setAppleWwdr(input) {
+      if (appleFromEnv) throw new Error('Apple Wallet is set in the server settings (environment). Change it there.');
+      if (!apple.cert) throw new Error('Upload your pass certificate first.');
+      const pem = forge.pki.certificateToPem(parseCert(input));
+      if (!issuedBy(pem, forge.pki.certificateFromPem(apple.cert))) throw new Error('That is not the Apple certificate that signed your pass certificate. Download "Worldwide Developer Relations - G4" from Apple.');
+      putSecret('apple_wwdr', pem);
+      loadApple();
+    },
+    clearApple() {
+      db.prepare("DELETE FROM wallet_secrets WHERE key LIKE 'apple_%'").run();
+      loadApple();
+    },
+    // Signs a sample card and checks the certificate chain and dates.
+    testApple() {
+      if (!appleEnabled) throw new Error('Apple Wallet is not connected yet. Missing: ' + appleMissing.join(', ') + '.');
+      const now = Date.now();
+      if (appleCert.validity.notAfter.getTime() < now) throw new Error('The pass certificate expired. Make a new one (steps 3–5).');
+      if (!wwdrCert.verify(appleCert)) throw new Error('The Apple WWDR certificate does not match the pass certificate.');
+      if (!sameKey(appleCert, forge.pki.privateKeyToPem(appleKey))) throw new Error('The private key does not match the certificate.');
+      signManifest(Buffer.from('{}'));
+      return { certExpires: appleCert.validity.notAfter.getTime() };
+    },
     get google() {
       return { enabled: googleEnabled, missing: googleMissing, source: googleSource, issuerId: google.issuerId || null, serviceAccountEmail: google.email || null };
     },
