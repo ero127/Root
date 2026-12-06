@@ -234,6 +234,10 @@ function open(file) {
     for (const row of DEFAULT_REWARDS) r.run(...row);
   }
 
+  // Privacy: remove customer IP addresses and device details stored by older versions.
+  db.exec(`UPDATE audit_log SET ip = NULL WHERE ip IS NOT NULL AND actor_id IN (SELECT id FROM users WHERE role = 'customer');
+    UPDATE sessions SET ip = NULL, user_agent = NULL WHERE (ip IS NOT NULL OR user_agent IS NOT NULL) AND user_id IN (SELECT id FROM users WHERE role = 'customer');`);
+
   // Upgrade: give existing balances dated stamp rows (newest positive transactions first).
   const needStamps = db.prepare(`SELECT u.id, u.points_balance FROM users u WHERE u.role = 'customer' AND u.points_balance > 0
     AND NOT EXISTS (SELECT 1 FROM stamps s WHERE s.customer_id = u.id)`).all();
@@ -273,7 +277,10 @@ function open(file) {
   db.setting = (key) => db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value;
   db.settingInt = (key) => parseInt(db.setting(key), 10) || 0;
 
+  // Customers' IP addresses are never stored: only employees' (for fraud checks).
+  const isCustomer = (id) => id != null && db.prepare("SELECT 1 FROM users WHERE id = ? AND role = 'customer'").get(id);
   db.audit = (actorId, action, targetId, details, ip) => {
+    if (isCustomer(actorId)) ip = null;
     db.prepare('INSERT INTO audit_log (actor_id, action, target_id, details, ip, created_at) VALUES (?,?,?,?,?,?)')
       .run(actorId ?? null, action, targetId ?? null, JSON.stringify(details || {}), ip || null, now());
   };

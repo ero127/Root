@@ -90,7 +90,10 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
     const token = sec.newToken();
     const ttl = user.role === 'customer' ? CUSTOMER_SESSION_MS : STAFF_SESSION_MS;
     db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at, user_agent, ip) VALUES (?,?,?,?,?,?)')
-      .run(sec.sha256(token), user.id, now(), now() + ttl, str(req.get('User-Agent'), { max: 300 }).slice(0, 300), req.ip);
+      // Customers' IP address and phone/browser details are not kept; employees' are, for fraud checks.
+      .run(sec.sha256(token), user.id, now(), now() + ttl,
+        user.role === 'customer' ? null : str(req.get('User-Agent'), { max: 300 }).slice(0, 300),
+        user.role === 'customer' ? null : req.ip);
     db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now());
     res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: secureCookies, maxAge: ttl, path: '/' });
   }

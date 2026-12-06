@@ -256,3 +256,16 @@ test('registers know their location: employee "works at" and the signed location
   assert.equal((await sam('POST', '/api/staff/location-code', { code: 'GCWLOC.1.forged' })).status, 400);
   assert.equal((await cust('GET', '/api/admin/location-codes')).status, 403);
 });
+
+test("customers' IP addresses and device details are never stored or shown", async () => {
+  const c = client();
+  const r = await c('POST', '/api/auth/signup', { firstName: 'Ip', lastName: 'Test', email: 'ip@t.test', phone: '8185554321', password: 'secret123', agree: true });
+  assert.equal(r.status, 201);
+  const id = db.prepare("SELECT id FROM users WHERE email = 'ip@t.test'").get().id;
+  await c('POST', '/api/me/password', { currentPassword: 'secret123', newPassword: 'secret456' });
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM sessions WHERE user_id = ? AND (ip IS NOT NULL OR user_agent IS NOT NULL)').get(id).n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM audit_log WHERE actor_id = ? AND ip IS NOT NULL').get(id).n, 0);
+  assert.ok(db.prepare('SELECT COUNT(*) n FROM audit_log WHERE actor_id = ?').get(id).n >= 2, 'actions are still logged, just without the IP');
+  // Employees' IPs are still recorded for fraud checks.
+  assert.ok(db.prepare("SELECT ip FROM audit_log WHERE action = 'staff.login' ORDER BY id DESC").get().ip);
+});
