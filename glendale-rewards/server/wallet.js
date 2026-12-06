@@ -110,6 +110,9 @@ function createWallet({ db, env = process.env, publicUrl, describe, log = consol
     return Buffer.from(forge.asn1.toDer(p7.toAsn1()).getBytes(), 'binary');
   }
 
+  // Car washes with GPS set: iPhone shows the card (and nearbyText) on the lock screen nearby. Apple allows 10.
+  const nearby = (d) => d.locations.filter((l) => l.latitude != null && l.longitude != null).slice(0, 10)
+    .map((l) => ({ latitude: l.latitude, longitude: l.longitude, relevantText: d.nearbyText }));
   function applePassJson(user) {
     const d = describe(user);
     const pass = {
@@ -124,6 +127,7 @@ function createWallet({ db, env = process.env, publicUrl, describe, log = consol
       backgroundColor: 'rgb(16, 40, 74)',
       labelColor: 'rgb(245, 196, 0)',
       sharingProhibited: true,
+      ...(nearby(d).length ? { locations: nearby(d) } : {}),
       barcodes: [{ format: 'PKBarcodeFormatQR', message: d.walletCode, messageEncoding: 'iso-8859-1', altText: d.memberDisplay }],
       storeCard: {
         headerFields: [{ key: 'stamps', label: 'STAMPS', value: d.headerValue, changeMessage: 'Your punch card now has %@ stamps' }],

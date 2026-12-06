@@ -112,7 +112,13 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
   // ---------- shared domain logic ----------
   const activeRewards = () => db.prepare('SELECT * FROM rewards WHERE active = 1 ORDER BY points_cost, sort_order').all();
   const activeLocations = () => db.prepare('SELECT * FROM locations WHERE active = 1 ORDER BY sort_order, id').all();
-  const locationView = (l) => ({ id: l.id, name: l.name, address: l.address, phone: l.phone });
+  const locationView = (l) => ({ id: l.id, name: l.name, address: l.address, phone: l.phone, latitude: l.latitude ?? null, longitude: l.longitude ?? null });
+  const coord = (v, max, label) => {
+    if (v === '' || v == null) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || Math.abs(n) > max) fail(400, `${label} must be a number between -${max} and ${max}.`);
+    return Math.round(n * 1e6) / 1e6;
+  };
   // Every staff transaction records which location it happened at.
   function pickLocation(v) {
     const locs = activeLocations();
@@ -160,6 +166,10 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
       headerValue: `${onCard}/${paid}`,
       primaryLabel: free ? 'FREE WASH READY' : 'NEXT FREE WASH',
       primaryValue: free ? (card.rewardName || 'Free wash') : `${toGo} stamp${toGo === 1 ? '' : 's'} to go`,
+      // Shown on the iPhone lock screen when the customer is near a car wash.
+      nearbyText: free
+        ? `🎉 Your free ${card ? card.rewardName.replace(/^Free\s+/i, '').toLowerCase() : 'wash'} is ready! Stop in at ${st.business_name}.`
+        : `🚗 Only ${toGo} more stamp${toGo === 1 ? '' : 's'} to your free wash at ${st.business_name}!`,
       nextExpiry: exp,
       expiryRule: st.stamp_expiry_months && st.stamp_expiry_months !== '0'
         ? `Each stamp is good for ${st.stamp_expiry_months} months from the day you earn it.` : 'Stamps never expire.',
@@ -886,6 +896,8 @@ function createApp({ db, qrSecret, secureCookies = false, trustProxy = false, pu
     name: str(b.name, { max: 80, required: true, label: 'Name' }),
     address: str(b.address, { max: 200, label: 'Address' }),
     phone: str(b.phone, { max: 30, label: 'Phone' }),
+    latitude: coord(b.latitude, 90, 'Latitude'),
+    longitude: coord(b.longitude, 180, 'Longitude'),
     active: b.active === false || b.active === 0 ? 0 : 1,
     sort_order: int(b.sortOrder ?? 0, { min: 0, max: 1000, label: 'Sort order' }),
   }));

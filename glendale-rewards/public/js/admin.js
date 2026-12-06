@@ -261,8 +261,11 @@
       ${ownerNote()}
       <p class="muted">Rewards work at every active location, and every transaction records where it happened. Registers know their location automatically: from the employee's <b>Works at</b> setting (Employees page), or by scanning the location code stuck at the register.</p>
       <p><a class="btn btn-ghost btn-sm" href="/register-codes">🖨 Print register location codes</a></p>
-      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Address</th><th>Phone</th><th>Status</th><th></th></tr></thead>
+      <div class="alert info"><b>"Nearby" alerts:</b> customers with the card in Apple Wallet can see it on their iPhone lock screen when they're near a car wash, with how many stamps they have left (for example "Only 3 more stamps to your free wash!"). To turn it on, stand at the car wash with your phone, open this page and tap <b>📍 I'm here</b>. Or copy the numbers from Google Maps (right-click the car wash) into Edit.</div>
+      <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Address</th><th>Phone</th><th>"Nearby" alert</th><th>Status</th><th></th></tr></thead>
       <tbody>${items.map((l) => html`<tr><td><b>${l.name}</b></td><td>${l.address}</td><td class="nowrap">${l.phone}</td>
+        <td>${l.latitude != null ? html`<span class="badge ok">On</span> <a class="small" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${l.latitude},${l.longitude}">check on map</a>` : html`<span class="badge">Off: no GPS position</span>`}
+          ${isOwner() ? html`<div><button class="btn btn-ghost btn-sm" data-here="${l.id}">📍 I'm here: use my position</button></div>` : ''}</td>
         <td>${l.active ? html`<span class="badge ok">Active</span>` : html`<span class="badge">Off</span>`}</td>
         <td>${isOwner() ? html`<button class="btn btn-ghost btn-sm" data-edit="${l.id}">Edit</button>` : ''}</td></tr>`)}</tbody></table></div></div>`);
     const form = (l = {}) => modal({
@@ -271,6 +274,8 @@
         { name: 'name', label: 'Short name (shown to cashiers)', value: l.name, required: true },
         { name: 'address', label: 'Address', value: l.address },
         { name: 'phone', label: 'Phone', value: l.phone },
+        { name: 'latitude', label: 'Latitude (GPS, optional)', value: l.latitude ?? '', hint: 'For "nearby" alerts. In Google Maps, right-click the car wash and click the numbers to copy them: the first is latitude.' },
+        { name: 'longitude', label: 'Longitude (GPS, optional)', value: l.longitude ?? '', hint: 'The second number, e.g. -118.25' },
         { name: 'sortOrder', label: 'Display order', type: 'number', value: l.sort_order ?? 0 },
         { name: 'active', label: 'Active', type: 'checkbox', value: l.id ? !!l.active : true },
       ],
@@ -279,6 +284,20 @@
     main.querySelector('[data-new]')?.addEventListener('click', () => form());
     main.querySelector('tbody').addEventListener('click', (e) => {
       const b = e.target.closest('[data-edit]'); if (b) form(items.find((x) => x.id === Number(b.dataset.edit)));
+      const h = e.target.closest('[data-here]'); if (!h) return;
+      const loc = items.find((x) => x.id === Number(h.dataset.here));
+      if (!navigator.geolocation) { toast('This browser can\'t share your position.', 'error'); return; }
+      h.disabled = true; h.textContent = 'Finding your position…';
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (accuracy > 150) { toast(`Position is only accurate to ${Math.round(accuracy)} m. Go outside or turn on Wi-Fi and try again.`, 'error'); locationsPage(); return; }
+        const ok = await modal({ title: 'Save this position?', submitLabel: 'Save',
+          body: `${latitude.toFixed(5)}, ${longitude.toFixed(5)} (accurate to about ${Math.round(accuracy)} m) for ${loc.name}. Only save this while you're at ${loc.address || loc.name}.`,
+          onSubmit: () => api('/admin/locations/' + loc.id, { method: 'PATCH', body: { latitude, longitude } }) });
+        if (ok) toast(`"Nearby" alerts are on for ${loc.name}`, 'ok');
+        locationsPage();
+      }, (err) => { toast(err.code === 1 ? 'Allow location access for this site, then try again.' : 'Couldn\'t get your position. Try again outside.', 'error'); locationsPage(); },
+      { enableHighAccuracy: true, timeout: 20000 });
     });
   }
 

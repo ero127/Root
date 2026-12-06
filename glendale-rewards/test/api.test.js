@@ -269,3 +269,14 @@ test("customers' IP addresses and device details are never stored or shown", asy
   // Employees' IPs are still recorded for fraud checks.
   assert.ok(db.prepare("SELECT ip FROM audit_log WHERE action = 'staff.login' ORDER BY id DESC").get().ip);
 });
+
+test('owner can save a GPS position for a location; bad numbers are refused', async () => {
+  const own = await login('owner@t.test');
+  assert.equal((await own('PATCH', '/api/admin/locations/2', { latitude: 'abc', longitude: 5 })).status, 400);
+  assert.equal((await own('PATCH', '/api/admin/locations/2', { latitude: 95, longitude: 5 })).status, 400);
+  const ok = await own('PATCH', '/api/admin/locations/2', { latitude: 34.1663, longitude: -118.2898 });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.item.latitude, 34.1663);
+  assert.equal(ok.body.item.name, 'San Fernando Rd', 'other fields untouched');
+  assert.equal((await own('PATCH', '/api/admin/locations/2', { latitude: '', longitude: '' })).body.item.latitude, null);
+});

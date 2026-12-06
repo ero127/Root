@@ -26,7 +26,7 @@ Try it with sample data (a cashier, a manager, 12 customers and 60 days of visit
 
 ```bash
 npm run seed-demo   # cashier@demo.test, manager@demo.test, ana@demo.test
-npm test            # 22 tests: permissions, QR security, fraud limits, voids, stamp expiry, wallet cards
+npm test            # 24 tests: permissions, QR security, fraud limits, voids, stamp expiry, wallet cards
 ```
 
 ### Settings (environment variables)
@@ -78,6 +78,8 @@ The wallet card shows a fixed QR code. A cashier can scan it to **add a stamp** 
 2. In Google Cloud, enable the **Google Wallet API**, create a service account, and download its JSON key. In the Wallet console → Users, invite the service account's email as a Developer.
 3. Set `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_SERVICE_ACCOUNT` (the JSON, base64 of it, or a file path) and `PUBLIC_URL` (must be https).
 4. Until Google approves the issuer for publishing, only accounts added as test users in the console can save the card. Request publishing access in the console.
+
+**"Nearby" alerts (Apple Wallet):** when a car wash has a GPS position (Admin → Locations → **📍 I'm here**, tapped while standing there, or numbers copied from Google Maps), the Apple Wallet card includes it. iPhones can then show the card on the lock screen near the car wash with the customer's own count, e.g. "Only 3 more stamps to your free wash!" or "Your free wash is ready!". iOS decides when to show it, and it only applies to customers who added the card to Apple Wallet. A website alone can't notify people by location (only an installed app or a wallet card can), and Google Wallet doesn't offer a dependable equivalent, so this is iPhone-only.
 
 ### Home screen (no app store)
 

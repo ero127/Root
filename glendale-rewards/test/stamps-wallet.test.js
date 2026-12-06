@@ -147,6 +147,7 @@ test('wallet cards: Apple pass is signed, Google link is signed, wallet code ear
     assert.deepEqual(dash.wallet, { apple: true, google: true });
     assert.equal(dash.program.stampExpiryMonths, 12);
 
+    db.prepare('UPDATE locations SET latitude = 34.1466, longitude = -118.2441 WHERE id = 1').run();
     // Apple: a real zip with a manifest of SHA-1s and a PKCS#7 signature over the manifest.
     const ar = await cust('GET', '/api/me/wallet/apple');
     assert.equal(ar.status, 200);
@@ -160,6 +161,9 @@ test('wallet cards: Apple pass is signed, Google link is signed, wallet code ear
     assert.equal(pass.webServiceURL, 'https://rewards.example.com/wallet');
     assert.match(pass.barcodes[0].message, /^GCW2\./);
     assert.match(JSON.stringify(pass), /good for 12 months/);
+    assert.equal(pass.locations.length, 1, 'only car washes with a GPS position');
+    assert.equal(pass.locations[0].latitude, 34.1466);
+    assert.match(pass.locations[0].relevantText, /Only 9 more stamps to your free wash/);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkpass-'));
     fs.writeFileSync(path.join(dir, 'manifest.json'), files['manifest.json']);
     fs.writeFileSync(path.join(dir, 'signature'), files.signature);

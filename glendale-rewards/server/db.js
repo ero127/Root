@@ -200,6 +200,9 @@ function open(file) {
   const txCols = db.prepare('PRAGMA table_info(transactions)').all().map((c) => c.name);
   if (!txCols.includes('location_id')) db.exec('ALTER TABLE transactions ADD COLUMN location_id INTEGER REFERENCES locations(id)');
   // Where an employee normally works: their register picks this location automatically.
+  // GPS position of each car wash: lets iPhones show the wallet card when a customer is nearby.
+  const locCols = db.prepare('PRAGMA table_info(locations)').all().map((c) => c.name);
+  if (!locCols.includes('latitude')) db.exec('ALTER TABLE locations ADD COLUMN latitude REAL; ALTER TABLE locations ADD COLUMN longitude REAL;');
   const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
   if (!userCols.includes('home_location_id')) db.exec('ALTER TABLE users ADD COLUMN home_location_id INTEGER REFERENCES locations(id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_tx_location ON transactions(location_id)');
