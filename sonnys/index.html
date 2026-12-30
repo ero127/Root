@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sonny's – Whole pies on Sunset Blvd, Los Angeles</title>
+<meta name="description" content="Sonny's is a Jersey-style pizzeria at 7501 W Sunset Blvd, Hollywood. Extra-crispy 18-inch whole pies and a wagyu cheesesteak. Spin the table and pick yours.">
+<meta name="theme-color" content="#420505">
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"Restaurant","name":"Sonny's","servesCuisine":"Pizza","url":"https://sonnyslosangeles.com",
+"address":{"@type":"PostalAddress","streetAddress":"7501 W Sunset Blvd","addressLocality":"Los Angeles","addressRegion":"CA","postalCode":"90046","addressCountry":"US"},
+"openingHoursSpecification":{"@type":"OpeningHoursSpecification","dayOfWeek":["Wednesday","Thursday","Friday","Saturday","Sunday"],"opens":"11:45","closes":"21:00"},
+"sameAs":["https://www.instagram.com/sonnys__la/","https://www.tiktok.com/@sonnyslosangeles"]}
+</script>
+</head>
+<body>
+<a class="skip" href="#menu">Skip to the menu</a>
+
+<header>
+  <a href="#table" class="logo"><img src="assets/logo.png" alt="Sonny's" width="920" height="230"></a>
+  <nav aria-label="Main">
+    <a href="#menu">Menu</a><a href="#story">Our story</a><a href="#visit">Visit</a>
+  </nav>
+  <a class="btn" href="https://www.toasttab.com/local/order/sonnys-7501-w-sunset-blvd">Order online</a>
+</header>
+
+<main>
+<section id="table" aria-roledescription="rotating table" aria-label="Sonny's signature dishes">
+  <div class="room"></div>
+  <div class="tint" id="tintA"></div><div class="tint" id="tintB"></div>
+  <h1 id="headline" aria-live="off">A World of Flavour</h1>
+  <canvas id="scene" tabindex="0" role="group" aria-label="Rotating dining table. Drag, or use the left and right arrow keys, to choose a dish."></canvas>
+  <div class="vignette"></div>
+
+  <div class="dish" aria-live="polite">
+    <h2 id="dName"></h2>
+    <p id="dText"></p>
+  </div>
+  <div class="buy">
+    <p id="dPrice"></p>
+    <a class="btn" href="https://www.toasttab.com/local/order/sonnys-7501-w-sunset-blvd">Order this</a>
+  </div>
+  <div class="turn">
+    <button id="prev" aria-label="Previous dish"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+    <div id="dots" role="group" aria-label="Choose a dish"></div>
+    <button id="next" aria-label="Next dish"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
+  </div>
+  <p class="hint" id="hint">Drag to spin the table</p>
+  <div class="load" id="load"><img src="assets/logo.png" alt=""><i><b id="bar"></b></i></div>
+</section>
+
+<section id="menu">
+  <div class="head">
+    <h2>Pies only, no slices</h2>
+    <p>Every pie is 18 inches, baked well done, and finished with Grana Padano and basil.</p>
+  </div>
+  <div id="pies"></div>
+  <div class="sand" id="sand"></div>
+  <p class="note">Prices come from Sonny's Toast listing, December 2026. The online ordering page has today's price and what's still available.</p>
+</section>
+
+<section id="story">
+  <div class="story-pie"><img src="assets/plain.webp" alt="A whole plain pie, browned to the edge" loading="lazy" width="1024" height="1024"></div>
+  <div>
+    <h2>Two friends from New Jersey, one very crisp pizza</h2>
+    <p>Sonny's opened in Hollywood with one stubborn rule: whole pies only. The limited runs and long waits that made it famous are gone. The rule stayed.</p>
+    <p>The pie sits somewhere between a Jersey bar pie and a New York slice, thicker than one and crispier than the other. The edge is brushed with oil and baked until it's deeply brown. Don't call it burnt. It's well done.</p>
+    <p>Eat it right away if you can. Grab a standing table up front, or the steel counter that looks into the kitchen, and there's a good chance The Sopranos is on the little TV.</p>
+    <dl>
+      <div><dt>18 in</dt><dd>every pie, always whole</dd></div>
+      <div><dt>89%</dt><dd>positive on Apple Maps, 37 ratings</dd></div>
+      <div><dt>2026</dt><dd>on <a href="https://www.theinfatuation.com/los-angeles/guides/best-new-restaurants-la-2026">The Infatuation's best new LA restaurants</a></dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="social">
+  <h2>See it come out of the oven</h2>
+  <div>
+    <a href="https://www.tiktok.com/@sonnyslosangeles">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 2h-3.4v13.4a2.9 2.9 0 1 1-2.9-2.9c.3 0 .6 0 .9.1V9.1a6.4 6.4 0 1 0 5.4 6.3V8.6A7.7 7.7 0 0 0 21 10V6.600a4.500 4.500 0 0 1-4.500-4.600Z"/></svg>
+      <b>TikTok</b><span>@sonnyslosangeles</span></a>
+    <a href="https://www.instagram.com/sonnys__la/">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7Zm5 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm5.300-3.600a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 0-2.600Z"/></svg>
+      <b>Instagram</b><span>@sonnys__la</span></a>
+  </div>
+</section>
+
+<section id="visit">
+  <div>
+    <h2>7501 W Sunset Blvd</h2>
+    <p>Hollywood, Los Angeles, CA 90046</p>
+    <p class="links">
+      <a class="btn" href="https://maps.apple.com/place?place-id=I587D54E0D46AF8C6">Apple Maps</a>
+      <a class="btn line" href="https://www.google.com/maps/search/?api=1&amp;query=Sonny%27s%2C+7501+W+Sunset+Blvd%2C+Los+Angeles%2C+CA+90046">Google Maps</a>
+    </p>
+  </div>
+  <div>
+    <h3 id="open">Hours</h3>
+    <ul id="hours"></ul>
+  </div>
+  <div>
+    <h3>Takeout and delivery</h3>
+    <ul>
+      <li><a href="https://www.toasttab.com/local/order/sonnys-7501-w-sunset-blvd">Order pickup on Toast</a></li>
+      <li><a href="https://www.ubereats.com/store/sonnys/csYynkZoWD2rU0TkS0PRcA">Uber Eats</a></li>
+      <li><a href="https://postmates.com/store/sonnys/csYynkZoWD2rU0TkS0PRcA">Postmates</a></li>
+    </ul>
+    <p class="small">Validated parking. Apple Pay and contactless accepted.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <img src="assets/logo.png" alt="Sonny's" loading="lazy" width="920" height="230">
+  <p>7501 W Sunset Blvd, Los Angeles, CA 90046</p>
+  <nav aria-label="Footer"><a href="#menu">Menu</a><a href="#story">Our story</a><a href="#visit">Visit</a><a href="https://www.instagram.com/sonnys__la/">Instagram</a><a href="https://www.tiktok.com/@sonnyslosangeles">TikTok</a></nav>
+</footer>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>

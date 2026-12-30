@@ -1,0 +1,391 @@
+import * as THREE from './vendor/three.module.min.js';
+
+const $ = id => document.getElementById(id);
+const asset = n => window.ASSETS?.[n] || 'assets/' + n;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- content: edit dishes, prices and moods here ---------- */
+
+const DISHES = [
+  { id: 'pepperoni', name: 'Pepperoni', price: 35, text: 'Beef pepperoni crisped into little cups over tomato and mozzarella.',
+    bg: '#5a0b06', glow: '#d2321a', ink: '#ffe9c9', light: '#ffe2c0', bits: ['basil', 'tomato', 'grana', 'basil'], n: 22 },
+  { id: 'cheesesteak', name: 'Wagyu Cheesesteak', price: 24, text: '100% wagyu, Cooper sharp, fried onions and chopped jalapeños on a seeded roll.',
+    bg: '#14110c', glow: '#c98512', ink: '#ffc93c', light: '#ffd38a', bits: ['sesame', 'sesame', 'sesame', 'onion', 'sesame', 'jalapeno'], n: 40, stands: true },
+  { id: 'white', name: 'White', price: 34, text: 'Mozzarella, fior di latte and ricotta. No red sauce, nothing missing.',
+    bg: '#262b10', glow: '#7f8a3a', ink: '#fbf5e0', light: '#fff4d8', bits: ['grana', 'basil', 'ricotta', 'basil'], n: 22 },
+  { id: 'vodka', name: 'Vodka', price: 35, text: 'Tomato and mozzarella in a smooth vodka sauce. It can sell out, so check early.',
+    bg: '#151618', glow: '#33292a', ink: '#ff7d59', light: '#ffe9df', bits: ['chili', 'basil', 'grana'], n: 9 },
+  { id: 'hotonion', name: 'Hot Onion', price: 34, text: 'The plain pie with onions and a slick of Rosi’s Hot Oil.',
+    bg: '#3a0f2c', glow: '#d3610f', ink: '#ffcf96', light: '#ffcf9a', bits: ['onion', 'chili', 'onion'], n: 24 },
+  { id: 'sonnysway', name: 'Sonny’s Way', price: 38, text: 'The upside down pie: beef pepperoni, fior di latte, fresh ricotta and Grana Padano.',
+    bg: '#2a0203', glow: '#7d0f12', ink: '#ffffff', light: '#ffeede', bits: ['ricotta', 'basil', 'grana'], n: 22 },
+];
+
+const PIES = [
+  ['plain', 'Plain', 32, 'D.O.P. tomatoes, mozzarella, Grana Padano, olive oil. Add burrata for $7 or Mike’s Hot Honey for $2.'],
+  ['pepperoni', 'Pepperoni', 35, 'The plain pie with beef pepperoni.'],
+  ['pepjal', 'Pepperoni Jalapeño', 37, 'Beef pepperoni, jalapeño and Mike’s Hot Honey.'],
+  ['sonnysway', 'Upside Down “Sonny’s Way”', 38, 'Beef pepperoni, fior di latte, fresh ricotta, Grana Padano.'],
+  ['margherita', 'Upside Down “Margherita”', 33, 'Fior di latte, mozzarella and fresh basil.'],
+  ['vodka', 'Vodka', 35, 'Vodka sauce and mozzarella.'],
+  ['white', 'White', 34, 'Mozzarella, fior di latte and ricotta.'],
+  ['hotonion', '“Hot Onion”', 34, 'The plain pie with onions and Rosi’s Hot Oil.'],
+  ['plainjal', 'Plain Jalapeño', 34, 'The plain pie with jalapeño.'],
+];
+
+/* ---------- page content ---------- */
+
+$('pies').innerHTML = PIES.map(([id, n, p, t]) =>
+  `<article><img src="${asset(id + '.webp')}" alt="" loading="lazy" width="1024" height="1024"><h3>${n}<b>$${p}</b></h3><p>${t}</p></article>`).join('');
+$('sand').innerHTML = `<img src="${asset('cheesesteak.webp')}" alt="" loading="lazy">
+  <div><h2>And the sandwiches</h2>
+  <h3>Wagyu Cheesesteak<b>$24</b></h3><p>100% wagyu, Cooper sharp, fried onions, chopped jalapeños, seeded roll. Served as it comes, no changes.</p>
+  <h3>Chicken Caesar<b>Ask for price</b></h3><p>A regular favourite. Check the ordering page or the counter for today.</p></div>`;
+
+{ // opening hours, always judged in Los Angeles time
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const la = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', weekday: 'long', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+    .formatToParts(new Date()).map(p => [p.type, p.value]));
+  const today = days.indexOf(la.weekday), min = la.hour * 60 + +la.minute;
+  const shut = d => d === 1 || d === 2;
+  const open = !shut(today) && min >= 705 && min < 1260;
+  $('open').textContent = open ? 'Open now' : 'Closed right now';
+  $('hours').innerHTML = [3, 4, 5, 6, 0, 1, 2].map(d => `<li${d === today ? ' class="now"' : ''}><span>${days[d]}</span><span>${shut(d) ? 'Closed' : '11:45 am – 9 pm'}</span></li>`).join('');
+}
+
+/* ---------- mood: headline, colour, copy ---------- */
+
+const N = DISHES.length, STEP = Math.PI * 2 / N;
+let current = -1, touched = false, tintTop = $('tintA'), tintLow = $('tintB');
+
+function setHeadline(text) {
+  const h = $('headline');
+  if (h.dataset.text === text) return;
+  h.dataset.text = text;
+  h.setAttribute('aria-label', text);
+  let k = 0;
+  h.innerHTML = text.split(' ').map(w => `<span aria-hidden="true">${[...w].map(c => `<i style="--k:${k++}">${c}</i>`).join('')}</span>`).join(' ');
+  h.classList.toggle('long', text.length > 13);
+}
+
+function setMood(i) {
+  if (i === current) return;
+  current = i;
+  const d = DISHES[i], root = document.documentElement.style;
+  [tintTop, tintLow] = [tintLow, tintTop];
+  tintTop.style.background = `radial-gradient(90% 75% at 50% 30%, ${d.glow}, transparent 72%), ${d.bg}`;
+  tintTop.style.opacity = 1; tintTop.style.zIndex = 1;
+  tintLow.style.zIndex = 0;
+  tintTop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: calm ? 0 : 900, easing: 'ease-out' });
+  root.setProperty('--dish-ink', d.ink);
+  root.setProperty('--dish-bg', d.bg);
+  $('dName').textContent = d.name; $('dText').textContent = d.text; $('dPrice').textContent = '$' + d.price;
+  document.querySelectorAll('#dots button').forEach((b, k) => b.setAttribute('aria-current', k === i));
+  if (touched) { setHeadline(d.name); $('table').classList.add('touched'); $('hint')?.classList.add('gone'); }
+  stage?.mood(d);
+}
+
+/* ---------- physics: one angle drives the whole table ---------- */
+
+let angle = 0.9, vel = 0, goal = 0, mode = 'spring', drag = null;
+const near = a => Math.round(a / STEP) * STEP;
+const front = () => ((Math.round(-angle / STEP) % N) + N) % N;
+
+function go(i) { // shortest way round to dish i
+  touched = true;
+  const want = -i * STEP;
+  goal = want + Math.round((angle - want) / (Math.PI * 2)) * Math.PI * 2;
+  mode = 'spring';
+  if (calm) { angle = goal; vel = 0; }
+}
+function nudge(dir) { // arrows queue up, so fast clicks keep spinning
+  touched = true;
+  goal = (mode === 'spring' ? near(goal) : near(angle)) - dir * STEP;
+  mode = 'spring';
+  if (calm) { angle = goal; vel = 0; }
+}
+let friction = 2; // friction of the current glide
+function coast() { // where would friction stop it? stretch or shorten that glide so it ends exactly on a dish
+  const natural = angle + vel / 1.9;
+  goal = near(natural);
+  friction = vel / (goal - angle);
+  mode = friction > 1 && friction < 5 ? 'glide' : 'spring';
+}
+function physics(dt) {
+  if (mode === 'glide') {            // heavy wood on a bearing: exponential slow-down
+    const left = (goal - angle) * Math.exp(-friction * dt);
+    vel = friction * left; angle = goal - left;
+    if (Math.abs(left) < .002) mode = 'spring';
+  } else if (mode === 'spring') {    // settle on the nearest dish, just short of critical damping
+    vel += (38 * (goal - angle) - 11 * vel) * dt;
+    angle += vel * dt;
+  }
+}
+
+/* ---------- 3D stage ---------- */
+
+const ORBIT = 6.5, TABLE = 10;
+let stage = null;
+
+async function buildStage() {
+  const canvas = $('scene');
+  const gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .1, 100);
+
+  // textures, with real progress
+  const names = ['table.webp', 'logo.png', ...DISHES.map(d => d.id + '.webp')];
+  const bits = [...new Set(DISHES.flatMap(d => d.bits))];
+  names.push(...bits.flatMap(b => [`i-${b}.webp`, `i-${b}-soft.webp`]));
+  const tex = {}, loader = new THREE.TextureLoader(); let done = 0;
+  await Promise.all(names.map(async n => {
+    const t = await loader.loadAsync(asset(n));
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = gl.capabilities.getMaxAnisotropy();
+    tex[n] = t; $('bar').style.width = ++done / names.length * 100 + '%';
+  }));
+
+  // a small dark room with softboxes, only for reflections on wood, steel and oil
+  const env = new THREE.Scene();
+  env.add(new THREE.Mesh(new THREE.BoxGeometry(40, 20, 40), new THREE.MeshBasicMaterial({ color: '#17110d', side: THREE.BackSide })));
+  for (const [x, y, z, w, h, c, k] of [[0, 9, -12, 16, 5, '#ffd9a8', 7], [-15, 5, 0, 5, 9, '#ffe9d0', 4], [14, 6, 6, 4, 6, '#ff9a5a', 2]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); env.add(m);
+  }
+  const pm = new THREE.PMREMGenerator(gl);
+  scene.environment = pm.fromScene(env, .04).texture; scene.environmentIntensity = .55;
+
+  scene.add(new THREE.HemisphereLight('#fff3e2', '#2a1408', .75));
+  const key = new THREE.DirectionalLight('#ffe2c0', 2.3);
+  key.position.set(-8, 15, -3); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 40 });
+  key.shadow.radius = 7; key.shadow.bias = -.001; key.shadow.normalBias = .07;
+  scene.add(key);
+  const spot = new THREE.SpotLight('#fff0dc', 215, 40, .3, .9, 2); // follows nobody: it waits at the front seat
+  spot.position.set(1.5, 14, 11); spot.target.position.set(0, 0, ORBIT); scene.add(spot, spot.target);
+
+  /* the table */
+  const table = new THREE.Group(); scene.add(table);
+  const wood = new THREE.MeshStandardMaterial({ map: tex['table.webp'], roughness: .42, bumpMap: tex['table.webp'], bumpScale: .6 });
+  const top = new THREE.Mesh(new THREE.CircleGeometry(TABLE, 160), wood);
+  top.rotation.x = -Math.PI / 2; top.receiveShadow = true; table.add(top);
+  const rim = [[0, 0], [.1, -.03], [.2, -.12], [.25, -.28], [.22, -.62], [.05, -.86], [-.8, -1]].map(([r, y]) => new THREE.Vector2(TABLE + r, y));
+  table.add(new THREE.Mesh(new THREE.LatheGeometry(rim, 160), new THREE.MeshStandardMaterial({ color: '#4a2a18', roughness: .35, side: THREE.DoubleSide })));
+
+  const lg = tex['logo.png'].image; // the name, branded into the middle of the wood
+  const brand = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 5.4 * lg.height / lg.width),
+    new THREE.MeshStandardMaterial({ color: '#160904', alphaMap: null, map: tex['logo.png'], transparent: true, opacity: .82, roughness: .9 }));
+  brand.rotation.x = -Math.PI / 2; brand.position.y = .012; brand.receiveShadow = true; table.add(brand);
+
+  /* soft contact shadow */
+  const blob = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+    const g = x.createRadialGradient(128, 128, 60, 128, 128, 128);
+    g.addColorStop(0, 'rgba(0,0,0,.85)'); g.addColorStop(.55, 'rgba(0,0,0,.5)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c);
+  })();
+
+  /* a pie is real geometry: its edge follows the photographed crust, which rises and rolls over */
+  const pieGeometry = (img, R) => {
+    const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, S, S);
+    const px = x.getImageData(0, 0, S, S).data;
+    const at = (u, v) => 4 * (Math.min(S - 1, Math.max(0, v * S | 0)) * S + Math.min(S - 1, Math.max(0, u * S | 0)));
+    const A = 200, K = 64, edge = [];
+    for (let a = 0; a < A; a++) {
+      const t = a / A * Math.PI * 2; let r = .5;
+      while (r > .3 && px[at(.5 + Math.cos(t) * r, .5 + Math.sin(t) * r) + 3] < 200) r -= .002;
+      edge.push(r - .006);
+    }
+    const rim = edge.map((_, a) => (edge[(a + A - 1) % A] + edge[a] * 2 + edge[(a + 1) % A]) / 4);
+    const pos = [], uv = [], idx = [];
+    for (let k = 0; k <= K; k++) for (let a = 0; a < A; a++) {
+      const f = k / K, t = a / A * Math.PI * 2, r = rim[a] * f, u = .5 + Math.cos(t) * r, v = .5 + Math.sin(t) * r;
+      const p = f < .07 ? at(.5, .5) : at(u, v), lum = (px[p] + px[p + 1] + px[p + 2]) / 765, white = Math.min(px[p], px[p + 1], px[p + 2]) / 255;
+      let y = .06 + .17 * Math.exp(-(((f - .91) / .06) ** 2)) + (f < .84 ? .07 * lum + .22 * Math.max(0, white - .55) : .04 * lum);
+      if (f > .945) y *= Math.sqrt(Math.max(0, 1 - ((f - .945) / .055) ** 2));
+      pos.push((u - .5) * 2 * R, y, (v - .5) * 2 * R); uv.push(u, 1 - v);
+    }
+    for (let k = 0; k < K; k++) for (let a = 0; a < A; a++) {
+      const b = (a + 1) % A, p = k * A + a, q = k * A + b, r = p + A, s = q + A;
+      if (k) idx.push(p, q, r);
+      idx.push(q, s, r);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals(); return g;
+  };
+
+  const steel = new THREE.MeshStandardMaterial({ color: '#c9cbce', metalness: 1, roughness: .34, side: THREE.DoubleSide });
+  const pan = new THREE.LatheGeometry([[0, .05], [.97, .05], [1.02, .07], [1.07, .16], [1.09, .16], [1.075, .1], [1.03, .02], [.9, 0]].map(([r, y]) => new THREE.Vector2(r * 2.55, y)), 120);
+
+  const items = DISHES.map((d, i) => {
+    const g = new THREE.Group(), a = i * STEP, t = tex[d.id + '.webp'];
+    g.position.set(Math.sin(a) * ORBIT, 0, Math.cos(a) * ORBIT); g.rotation.y = a; table.add(g);
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, opacity: .8 }));
+    sh.rotation.x = -Math.PI / 2; sh.position.y = .008; g.add(sh);
+    const metal = steel.clone(), tray = new THREE.Mesh(pan, metal); tray.position.y = .015; tray.castShadow = tray.receiveShadow = true; g.add(tray);
+    let food;
+    if (d.stands) { // photographed at the scene's own camera angle, so it stands facing us
+      const h = 5.1 * t.image.height / t.image.width;
+      food = new THREE.Mesh(new THREE.PlaneGeometry(5.1, h), new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: .04 }));
+      food.renderOrder = 2; scene.add(food);
+    } else {
+      food = new THREE.Mesh(pieGeometry(t.image, 2.5), new THREE.MeshStandardMaterial({ map: t, roughness: .5, bumpMap: t, bumpScale: 1.6 }));
+      food.position.y = .06; food.castShadow = food.receiveShadow = true; g.add(food);
+    }
+    tray.userData.i = food.userData.i = i;
+    return { d, g, food, metal, a };
+  });
+
+  /* loose herbs and spices on the wood */
+  const strewn = [['basil', 9.1, .5], ['tomato', 8.9, 1.55], ['chili', 9, 2.62], ['basil', 3.3, 3.1], ['onion', 9.05, 3.68], ['grana', 3.2, 1.1], ['jalapeno', 9.1, 4.72], ['basil', 8.8, 5.72], ['grana', 9.2, .62], ['tomato', 3.2, 5.2], ['jalapeno', 9.3, 1.38], ['basil', 9.25, 3.5]];
+  strewn.forEach(([n, r, a], k) => {
+    const s = n === 'grana' ? .7 : 1, m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshStandardMaterial({ map: tex[`i-${n}.webp`], alphaTest: .4, roughness: .6, side: THREE.DoubleSide }));
+    m.position.set(Math.sin(a) * r, .07, Math.cos(a) * r); m.rotation.set(-Math.PI / 2 + .08, 0, k * 2.1); m.castShadow = true; table.add(m);
+  });
+
+  /* floating ingredients */
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const motes = Array.from({ length: 40 }, (_, k) => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, opacity: 0 }));
+    const close = k % 9 === 4; // a few drift out of focus right by the lens
+    s.position.set(rnd(-13, 13), rnd(1.5, 11), close ? rnd(11, 14) : rnd(-9, 6));
+    if (close) s.position.x = (k % 2 ? 1 : -1) * rnd(3, 6);
+    s.renderOrder = 3; scene.add(s);
+    return { s, close, k, sp: rnd(.15, .5), spin: rnd(-.5, .5), ph: rnd(0, 6), alpha: 0, bit: null };
+  });
+  let moodDish = DISHES[0]; const lightTo = new THREE.Color(moodDish.light);
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight, asp = w / h, deg = Math.PI / 180;
+    gl.setPixelRatio(Math.min(devicePixelRatio, 2)); gl.setSize(w, h, false);
+    cam.aspect = asp;
+    cam.fov = 2 * Math.atan(Math.max(Math.tan(15 * deg), Math.tan(10.8 * deg) / asp)) / deg;
+    cam.position.set(0, 13.6, 24.2); cam.lookAt(0, 0, 1.1);
+    cam.setViewOffset(w, h, 0, -h * (asp < 1 ? -.012 : .092), w, h); // leave the sky to the headline
+  }
+  new ResizeObserver(resize).observe(canvas); resize();
+
+  const v = new THREE.Vector3(), ray = new THREE.Raycaster();
+  return {
+    mood(d) { moodDish = d; lightTo.set(d.light); },
+    pick(x, y) { // which dish is under the pointer?
+      const r = canvas.getBoundingClientRect();
+      ray.setFromCamera({ x: (x - r.left) / r.width * 2 - 1, y: 1 - (y - r.top) / r.height * 2 }, cam);
+      const hit = ray.intersectObjects([...items.map(o => o.food), ...items.map(o => o.g)], true).find(o => o.object.userData.i !== undefined);
+      return hit?.object.userData.i;
+    },
+    radiansPerPixel() { // so the wood stays under the finger at the front of the table
+      const dist = cam.position.distanceTo(v.set(0, 0, ORBIT));
+      return 2 * dist * Math.tan(cam.fov * Math.PI / 360) / canvas.clientHeight / ORBIT;
+    },
+    frame(dt, time) {
+      table.rotation.y = angle; table.updateMatrixWorld();
+      const ease = 1 - Math.exp(-3 * dt);
+      key.color.lerp(lightTo, ease); spot.color.lerp(lightTo, ease);
+      for (const o of items) {
+        const off = Math.atan2(Math.sin(o.a + angle), Math.cos(o.a + angle)), f0 = Math.max(0, 1 - Math.abs(off) / STEP), f = f0 * f0 * (3 - 2 * f0);
+        const depth = (Math.cos(off) + 1) / 2, lum = .36 + .3 * depth + .34 * f, s = .88 + .3 * f;
+        o.g.scale.setScalar(s); o.metal.color.set('#c9cbce').multiplyScalar(lum);
+        o.food.material.color.setScalar(lum);
+        if (o.d.stands) {
+          o.g.getWorldPosition(v); v.y += .3 * s;
+          const pull = .14; o.food.position.copy(v).lerp(cam.position, pull); // slid along the sight line: same picture, clear of the tray
+          o.food.scale.setScalar(s * (1 - pull)); o.food.quaternion.copy(cam.quaternion);
+        }
+      }
+      for (const m of motes) {
+        const want = m.k < moodDish.n ? moodDish.bits[m.k % moodDish.bits.length] : null;
+        const right = want === m.bit;
+        m.alpha += ((right && want ? (m.close ? .75 : .95) : 0) - m.alpha) * (1 - Math.exp(-(right ? 2 : 7) * dt));
+        if (!right && m.alpha < .03) {
+          m.bit = want;
+          if (want) {
+            m.s.material.map = tex[`i-${want}${m.close || m.s.position.z < -4 ? '-soft' : ''}.webp`]; m.s.material.needsUpdate = true;
+            m.s.scale.setScalar((want === 'sesame' ? .34 : want === 'grana' ? .6 : .85) * (m.close ? 1.3 : 1));
+          }
+        }
+        const p = m.s.position, still = calm ? 0 : 1;
+        p.y -= m.sp * dt * still; p.x += (Math.sin(time * .4 + m.ph) * .15 + vel * .5) * dt * still;
+        if (p.y < .8) { p.y = 11; m.alpha = 0; }
+        if (Math.abs(p.x) > 14) p.x *= -.98;
+        m.s.material.opacity = m.alpha * Math.min(1, (p.y - .8) / 1.5, Math.max(0, (11 - p.y) / 1.5));
+        m.s.material.rotation = m.ph + time * m.spin * still;
+        m.s.visible = m.alpha > .01;
+      }
+      gl.render(scene, cam);
+    },
+  };
+}
+
+/* ---------- controls ---------- */
+
+$('dots').innerHTML = DISHES.map(d => `<button aria-label="${d.name}"></button>`).join('');
+[...$('dots').children].forEach((b, i) => b.onclick = () => go(i));
+$('next').onclick = () => nudge(1);
+$('prev').onclick = () => nudge(-1);
+
+{
+  const c = $('scene');
+  c.addEventListener('keydown', e => {
+    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (d) { e.preventDefault(); nudge(d); }
+  });
+  c.addEventListener('pointerdown', e => {
+    if (e.button || drag || !stage) return;
+    c.setPointerCapture(e.pointerId); c.classList.add('held');
+    drag = { id: e.pointerId, x: e.clientX, x0: e.clientX, y0: e.clientY, k: stage.radiansPerPixel(), log: [[e.timeStamp, angle]], wasFast: Math.abs(vel) > .6 };
+    mode = 'held'; vel = 0;
+  });
+  c.addEventListener('pointermove', e => {
+    if (drag?.id !== e.pointerId) return;
+    angle += (e.clientX - drag.x) * drag.k; drag.x = e.clientX;
+    drag.log.push([e.timeStamp, angle]);
+    while (drag.log.length > 2 && e.timeStamp - drag.log[0][0] > 90) drag.log.shift();
+    if (Math.abs(e.clientX - drag.x0) > 8) { touched = true; $('hint').classList.add('gone'); }
+  });
+  const release = e => {
+    if (drag?.id !== e.pointerId) return;
+    const [t0, a0] = drag.log[0], still = e.timeStamp - drag.log.at(-1)[0] > 80;
+    const tap = e.type === 'pointerup' && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 8, wasFast = drag.wasFast;
+    vel = still ? 0 : Math.max(-14, Math.min(14, (angle - a0) / Math.max(.016, (e.timeStamp - t0) / 1000)));
+    drag = null; c.classList.remove('held');
+    coast();
+    if (tap) { vel = 0; goal = near(angle); mode = 'spring'; const hit = wasFast ? undefined : stage.pick(e.clientX, e.clientY); if (hit !== undefined) go(hit); }
+    if (calm) { goal = near(angle); mode = 'spring'; angle = goal; vel = 0; }
+  };
+  c.addEventListener('pointerup', release);
+  c.addEventListener('pointercancel', release);
+}
+
+/* ---------- start ---------- */
+
+setHeadline('A World of Flavour');
+setMood(0);
+
+let visible = true, last = 0;
+new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe($('table'));
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (!visible) return;
+  for (let k = 0; k < 4; k++) physics(dt / 4);
+  setMood(front());
+  stage.frame(dt, now / 1000);
+}
+
+try {
+  stage = await buildStage();
+  stage.mood(DISHES[0]);
+  if (calm) angle = 0;
+  window.sonnys = { get angle() { return angle; }, get vel() { return vel; }, get mode() { return mode; }, get dish() { return DISHES[current].id; } };
+  requestAnimationFrame(t => { last = t; tick(t); $('load').classList.add('gone'); });
+} catch (err) { // no WebGL: the arrows still work, with a still picture of each dish
+  console.error(err);
+  const img = new Image(); img.className = 'still'; img.alt = ''; $('scene').replaceWith(img);
+  const show = () => { angle = goal; vel = 0; setMood(front()); img.src = asset(DISHES[current].id + '.webp'); };
+  document.querySelector('.turn').addEventListener('click', show); show();
+  $('load').classList.add('gone'); $('hint').remove();
+}
