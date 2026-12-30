@@ -137,6 +137,16 @@ header:has(.full){padding-right:calc(var(--gut) + 200px)}
 #finish{width:100%;justify-content:center;min-height:54px}
 #bagNote{margin-top:14px;font-size:15px}
 
+/* coming soon */
+#soon{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);align-items:center;gap:clamp(30px,6vw,100px);padding:clamp(56px,8vw,120px) var(--gut);background:#f5b324;color:var(--ink)}
+#soon>img{width:100%;border-radius:4px}
+#soon h2{color:var(--ox)}
+#soon h2+p{margin-top:20px;max-width:50ch;font-size:19px}
+#soon .btn{background:var(--ox);color:#fff}#soon .btn:hover{background:var(--red)}
+#soon .line{background:none;color:var(--ox);box-shadow:inset 0 0 0 2px var(--ox)}#soon .line:hover{color:#fff;box-shadow:none}
+#soon h3{margin-top:44px}
+#soon li{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr);gap:4px 20px;padding:14px 0;border-bottom:1px solid #21020340}
+
 /* story */
 #story{display:grid;grid-template-columns:1fr 1.05fr;align-items:center;gap:clamp(30px,6vw,100px);padding:clamp(60px,9vw,140px) var(--gut);overflow:clip}
 .story-pie{margin-left:-24vw}
@@ -186,7 +196,7 @@ footer img{width:100%;margin-bottom:28px}
   .turn{bottom:12px}
   .hint{bottom:auto;top:43%}
   .grid,#drinks{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #story,#visit{grid-template-columns:minmax(0,1fr)}
+  #story,#visit,#soon{grid-template-columns:minmax(0,1fr)}#soon>img{max-width:440px}
   .story-pie{margin:0 -30vw 0 0}
 }
 @media(max-width:520px){

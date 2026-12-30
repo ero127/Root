@@ -38,8 +38,8 @@ const MENU = {
   ],
   sandwiches: [
     ['cheesesteak', 'Wagyu Cheesesteak', 24, '100% wagyu cooked in beef tallow, Cooper sharp, fried onions, chopped jalapeños, seeded roll. No modifications.', { uber: 'c7d119a0-f4fc-5821-967e-fbca2fee895a' }],
-    ['caesar', 'Chicken Caesar', 18, 'Thursday to Sunday only.', { days: [4, 5, 6, 0] }],
-    ['buffalo', 'Buffalo Chicken Caesar', 19, 'Thursday to Sunday only.', { days: [4, 5, 6, 0] }],
+    ['caesar', 'Chicken Caesar', 18, 'Chicken cutlets fried in beef tallow, romaine, house Caesar, toasted breadcrumbs and Grana Padano on a sesame roll. Thursday to Sunday only.', { days: [4, 5, 6, 0] }],
+    ['buffalo', 'Buffalo Chicken Caesar', 19, 'The Chicken Caesar with the cutlets dunked in house Buffalo sauce. Thursday to Sunday only.', { days: [4, 5, 6, 0] }],
   ],
   drinks: [
     ['coke', 'Glass Coke', 5, 'Mexican Coca-Cola in the glass bottle.', { uber: 'e7c7ba54-dfd0-5d1f-b8ff-e1db673fdd86' }],
