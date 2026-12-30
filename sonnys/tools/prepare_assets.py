@@ -29,14 +29,6 @@ for n in 'cheesesteak caesar buffalo'.split():
     im = load(f'{RAW}/{n}.png'); im = im.crop(solid(im))
     im.thumbnail((1200, 1200), Image.LANCZOS); save(im, n); print(n, im.size)
 
-# drinks sheet: one row of separate drinks, cut apart at the empty columns between them
-if os.path.exists(f'{RAW}/drinks.png'):
-    im = load(f'{RAW}/drinks.png'); on = (np.array(im.getchannel('A')) > 90).sum(0) > 6
-    e = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0])); runs = [r for r in zip(e[::2], e[1::2]) if r[1] - r[0] > 40]
-    names = 'coke dietcoke soda water'.split(); assert len(runs) == len(names), runs
-    for n, (x, y) in zip(names, runs):
-        t = im.crop((max(0, x - 2), 0, y + 2, im.height)); t = t.crop(solid(t, 90)); t.thumbnail((700, 760), Image.LANCZOS); save(t, n); print(n, t.size)
-
 t = Image.open(f'{RAW}/table.png').convert('RGB'); w = t.width; c = int(w * .022)
 save(t.crop((c, c, w - c, w - c)).resize((2048, 2048), Image.LANCZOS), 'table', 84)
 b = Image.open(f'{RAW}/bg.jpg').convert('RGB'); b.thumbnail((1920, 1920), Image.LANCZOS); save(b, 'room', 72)
