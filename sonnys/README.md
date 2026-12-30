@@ -17,4 +17,5 @@ The home page is a real 3D dining table (Three.js) that turns with drag, touch, 
 - Food, table, room and ingredients: generated with Higgsfield from Sonny's menu descriptions. They are not photos of Sonny's actual food.
 - Drinks: product photos from Sonny's own Uber Eats/Postmates listing, cut out with `tools/cut_drinks.py`. Brand owners' artwork; get Sonny's OK or replace with their own photos.
 - Menu and prices: sonnyslosangeles.com/menu as shown in web search, cross-checked against the live Uber/Postmates listing (every item is exactly 14% more there), December 2026. Extras and the Vodka price: Toast listing. Hours and rating: Apple Maps.
+- Phone: their Toast and Cash App pages. Catering email: sonnyslosangeles.com/contact. No second location found as of December 2026.
 - Fonts: Grenze Gotisch and Archivo (SIL Open Font License). Three.js: MIT.
