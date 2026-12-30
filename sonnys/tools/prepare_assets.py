@@ -24,7 +24,7 @@ for n in PIES:
     im = load(p); im = im.crop(solid(im))
     save(im.resize((1024, 1024), Image.LANCZOS), n); print(n, im.size)
 
-for n in 'cheesesteak caesar buffalo'.split():
+for n in 'cheesesteak caesar buffalo cutlet vodkaparm'.split():
     if not os.path.exists(f'{RAW}/{n}.png'): print('missing', n); continue
     im = load(f'{RAW}/{n}.png'); im = im.crop(solid(im))
     im.thumbnail((1200, 1200), Image.LANCZOS); save(im, n); print(n, im.size)

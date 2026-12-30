@@ -56,6 +56,14 @@
     <h2>Pies only, no slices</h2>
     <p>Every pie is 18 inches and baked well done. Add burrata for $7, or Mike’s Hot Honey or Rosi’s Hot Oil for $2 each.</p>
   </div>
+  <fieldset class="cut"><legend class="sr">Show whole pies or slices</legend>
+    <label><input type="radio" name="cut" value="whole" checked><span>Whole pies</span></label>
+    <label><input type="radio" name="cut" value="slice"><span>Slices<small>coming soon</small></span></label>
+  </fieldset>
+  <div id="sliceIntro" hidden>
+    <img src="assets/ig-slice.webp" alt="Sonny's own photo of a pepperoni jalapeño slice on a paper plate" width="772" height="858">
+    <div><h3>Pepperoni jalapeño, by the slice</h3><p>Sonny's posted this photo on December 29 with two words, “coming soon”. Flavors, prices and a date aren't out, so here's how the rest of the menu would look on a plate.</p></div>
+  </div>
   <div id="pies" class="grid"></div>
   <div class="sand"><h2>Sandwiches</h2><div id="sandwiches" class="grid"></div></div>
   <div class="cold"><h2>Sodas and water</h2><div id="drinks" class="grid"></div><p id="drinksOut"></p></div>
@@ -72,12 +80,6 @@
     <h2>Sonny's II is coming to Glendale</h2>
     <p>The second shop is on its way to The Americana at Brand, winter 2026. Expect pizza, wagyu cheesesteaks and sandwiches. The opening date isn't out yet.</p>
     <p class="links"><a class="btn" href="https://www.google.com/maps/search/?api=1&amp;query=The+Americana+at+Brand%2C+Glendale%2C+CA" target="_blank" rel="noopener">Find The Americana</a><a class="btn line" href="mailto:sonnys.losangeles@gmail.com?subject=Joining%20the%20Glendale%20team">Join the team</a></p>
-    <h3>Teased by Sonny's, not on the menu yet</h3>
-    <ul>
-      <li><b>A slice?</b><span>On December 29 they posted one pepperoni jalapeño slice and two words: <a href="#social">coming soon</a></span></li>
-      <li><b>Chicken cutlet</b><span>Long hots, prosciutto, fresh mozzarella and hot honey</span></li>
-      <li><b>Spicy vodka parm</b><span>With long hots</span></li>
-    </ul>
   </div>
 </section>
 
@@ -102,9 +104,9 @@
     <figure><a href="https://www.instagram.com/sonnys__la/" target="_blank" rel="noopener"><img src="assets/ig-slice.webp" alt="One charred pepperoni jalapeño slice on a paper plate, held up against a brick wall" loading="lazy" width="772" height="858"></a>
       <figcaption><b>Coming soon</b><span>That's all the post says. For now, it's still whole pies only.</span></figcaption></figure>
     <figure><a href="https://www.instagram.com/sonnys__la/" target="_blank" rel="noopener"><img src="assets/ig-buffalo.webp" alt="Buffalo Chicken Caesar on a sesame roll, the cutlet covered in Buffalo sauce" loading="lazy" width="640" height="711"></a>
-      <figcaption><b>Buffalo Chicken Caesar</b><button class="add" data-add="buffalo" aria-label="Add Buffalo Chicken Caesar to your order">Add to order</button></figcaption></figure>
+      <figcaption><b>Buffalo Chicken Caesar</b><a href="#sandwiches">See the sandwiches</a></figcaption></figure>
     <figure><a href="https://www.instagram.com/sonnys__la/" target="_blank" rel="noopener"><img src="assets/ig-pepperoni.webp" alt="Two pepperoni slices with fresh basil on a paper plate" loading="lazy" width="640" height="711"></a>
-      <figcaption><b>Beef pepperoni only</b><button class="add" data-add="pepperoni" aria-label="Add Pepperoni to your order">Add to order</button></figcaption></figure>
+      <figcaption><b>Beef pepperoni only</b><a href="#pies">See the pies</a></figcaption></figure>
   </div>
   <div class="follow">
     <a href="https://www.tiktok.com/@sonnyslosangeles" target="_blank" rel="noopener">

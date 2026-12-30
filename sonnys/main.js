@@ -21,7 +21,7 @@ const DISHES = [
     bg: '#2a0203', glow: '#7d0f12', ink: '#ffffff', light: '#ffeede', bits: ['ricotta', 'basil', 'grana'], n: 22 },
 ];
 
-// id, name, price at Sonny's, description, extra: uber = its Uber Eats item, out = sold out, note
+// id, name, price at Sonny's, description, extra: uber = its Uber Eats item, out = sold out, soon = teased, no price yet, days
 const MENU = {
   pies: [
     ['plain', 'Plain', 31, 'Organic tomatoes and mozzarella, topped with Grana Padano and olive oil.', { uber: '7e85834a-1f75-55b3-8db1-4d85beebb304' }],
@@ -40,6 +40,8 @@ const MENU = {
     ['cheesesteak', 'Wagyu Cheesesteak', 24, '100% wagyu cooked in beef tallow, Cooper sharp, fried onions, chopped jalapeños, seeded roll. No modifications.', { uber: 'c7d119a0-f4fc-5821-967e-fbca2fee895a' }],
     ['caesar', 'Chicken Caesar', 18, 'Chicken cutlets fried in beef tallow, romaine, house Caesar, toasted breadcrumbs and Grana Padano on a sesame roll. Thursday to Sunday only.', { days: [4, 5, 6, 0] }],
     ['buffalo', 'Buffalo Chicken Caesar', 19, 'The Chicken Caesar with the cutlets dunked in house Buffalo sauce. Thursday to Sunday only.', { days: [4, 5, 6, 0] }],
+    ['cutlet', 'Chicken Cutlet', 0, 'Prosciutto, fresh mozzarella, long hots and hot honey.', { soon: true }],
+    ['vodkaparm', 'Spicy Vodka Parm', 0, 'Chicken parm in spicy vodka sauce with long hots.', { soon: true }],
   ],
   drinks: [
     ['coke', 'Glass Coke', 5, 'Mexican Coca-Cola in the glass bottle.', { uber: 'e7c7ba54-dfd0-5d1f-b8ff-e1db673fdd86' }],
@@ -61,18 +63,24 @@ const PLAN = Object.entries(MENU).flatMap(([kind, list]) => list.map(([id, name,
 const item = id => PLAN.find(m => m.id === id);
 const usd = n => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
 const uberPrice = p => Math.round(p * UBER_MARKUP * 100) / 100;
+const NEXT_UP = '<div class="next-up"><h3>Coming soon</h3><p>Two more sandwiches Sonny’s has teased on TikTok. No price or date yet.</p></div>';
 for (const kind of Object.keys(MENU)) {
-  $(kind).innerHTML = PLAN.filter(m => m.kind === kind && !(m.out && kind === 'drinks')).map(m => `<article${m.out ? ' class="out"' : ''}>
-    <img src="${asset(m.id + '.webp')}" alt="" loading="lazy"><h3>${m.name}<b>${usd(m.price)}</b></h3>${m.text ? `<p>${m.text}</p>` : ''}
-    ${m.out ? '<span class="gone-now">Sold out right now</span>' : `<button class="add" data-add="${m.id}" aria-label="Add ${m.name} to your order">Add to order</button>`}</article>`).join('');
+  $(kind).innerHTML = PLAN.filter(m => m.kind === kind && !(m.out && kind === 'drinks')).map(m => `${m.id === 'cutlet' ? NEXT_UP : ''}<article data-id="${m.id}"${m.out ? ' class="out"' : m.soon ? ' class="soon"' : ''}>
+    <div class="pic"><img src="${asset(m.id + '.webp')}" alt="" loading="lazy"></div><h3>${m.name}<b>${m.soon ? 'Soon' : usd(m.price)}</b></h3>${m.text ? `<p>${m.text}</p>` : ''}
+    ${m.soon ? '' : m.out ? '<span class="gone-now">Sold out right now</span>' : `<button class="add" data-add="${m.id}" aria-label="Add ${m.name} to your order">Add to order</button>`}</article>`).join('');
 }
 $('drinksOut').textContent = 'Sold out right now: ' + PLAN.filter(m => m.kind === 'drinks' && m.out).map(m => `${m.name} ${usd(m.price)}`).join(', ') + '.';
+
+// whole pies or slices: the same pictures, cut down to one wedge on a paper plate
+const TEASED = 'pepjal'; // the slice in Sonny's coming-soon post
+document.querySelectorAll('#pies article:not(.out)').forEach(a => a.insertAdjacentHTML('beforeend', `<span class="slice-note">${a.dataset.id === TEASED ? 'Coming soon' : 'Not announced yet'}</span>`));
+document.querySelectorAll('[name=cut]').forEach(r => { r.onchange = () => { $('menu').classList.toggle('slices', r.value === 'slice'); $('sliceIntro').hidden = r.value !== 'slice'; document.querySelector('.head h2').textContent = r.value === 'slice' ? 'Slices, coming soon' : 'Pies only, no slices'; }; if (r.value === 'whole') r.checked = true; });
 
 /* ---------- the order: built here, paid for on Toast or Uber Eats ---------- */
 
 const KEEP = 'sonnys-order';
 let bag = [], way = 'pickup';
-try { const b = JSON.parse(localStorage.getItem(KEEP)); bag = b.bag.filter(l => item(l.id) && !item(l.id).out && l.n > 0); way = b.way === 'delivery' ? 'delivery' : 'pickup'; } catch { /* first visit, or storage is off */ }
+try { const b = JSON.parse(localStorage.getItem(KEEP)); bag = b.bag.filter(l => item(l.id) && !item(l.id).out && !item(l.id).soon && l.n > 0); way = b.way === 'delivery' ? 'delivery' : 'pickup'; } catch { /* first visit, or storage is off */ }
 
 const canGet = m => way === 'pickup' || !!m.uber;
 const extrasOf = l => EXTRAS.filter(x => l.extras.includes(x[0]));
