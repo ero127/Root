@@ -11,36 +11,132 @@ const DISHES = [
     bg: '#5a0b06', glow: '#d2321a', ink: '#ffe9c9', light: '#ffe2c0', bits: ['basil', 'tomato', 'grana', 'basil'], n: 22 },
   { id: 'cheesesteak', name: 'Wagyu Cheesesteak', price: 24, text: '100% wagyu, Cooper sharp, fried onions and chopped jalapeños on a seeded roll.',
     bg: '#14110c', glow: '#c98512', ink: '#ffc93c', light: '#ffd38a', bits: ['sesame', 'sesame', 'sesame', 'onion', 'sesame', 'jalapeno'], n: 40, stands: true },
-  { id: 'white', name: 'White', price: 34, text: 'Mozzarella, fior di latte and ricotta. No red sauce, nothing missing.',
+  { id: 'spinach', name: 'Spinach Garlic', price: 34, text: 'A white pie: spinach, garlic, mozzarella, fior di latte and ricotta. No red sauce, nothing missing.',
     bg: '#262b10', glow: '#7f8a3a', ink: '#fbf5e0', light: '#fff4d8', bits: ['grana', 'basil', 'ricotta', 'basil'], n: 22 },
-  { id: 'vodka', name: 'Vodka', price: 35, text: 'Tomato and mozzarella in a smooth vodka sauce. It can sell out, so check early.',
-    bg: '#151618', glow: '#33292a', ink: '#ff7d59', light: '#ffe9df', bits: ['chili', 'basil', 'grana'], n: 9 },
-  { id: 'hotonion', name: 'Hot Onion', price: 34, text: 'The plain pie with onions and a slick of Rosi’s Hot Oil.',
-    bg: '#3a0f2c', glow: '#d3610f', ink: '#ffcf96', light: '#ffcf9a', bits: ['onion', 'chili', 'onion'], n: 24 },
+  { id: 'margherita', name: 'Margherita', price: 33, text: 'Built upside down: cheese first, then organic tomatoes, fresh basil and Grana Padano.',
+    bg: '#151618', glow: '#33292a', ink: '#ff7d59', light: '#ffe9df', bits: ['basil', 'tomato', 'basil', 'grana'], n: 12 },
+  { id: 'pepjal', name: 'Pepperoni Jalapeño', price: 37, text: 'Beef pepperoni and jalapeño with Mike’s Hot Honey over the top.',
+    bg: '#3a0f2c', glow: '#d3610f', ink: '#ffcf96', light: '#ffcf9a', bits: ['jalapeno', 'chili', 'jalapeno'], n: 24 },
   { id: 'sonnysway', name: 'Sonny’s Way', price: 38, text: 'The upside down pie: beef pepperoni, fior di latte, fresh ricotta and Grana Padano.',
     bg: '#2a0203', glow: '#7d0f12', ink: '#ffffff', light: '#ffeede', bits: ['ricotta', 'basil', 'grana'], n: 22 },
 ];
 
-const PIES = [
-  ['plain', 'Plain', 32, 'D.O.P. tomatoes, mozzarella, Grana Padano, olive oil. Add burrata for $7 or Mike’s Hot Honey for $2.'],
-  ['pepperoni', 'Pepperoni', 35, 'The plain pie with beef pepperoni.'],
-  ['pepjal', 'Pepperoni Jalapeño', 37, 'Beef pepperoni, jalapeño and Mike’s Hot Honey.'],
-  ['sonnysway', 'Upside Down “Sonny’s Way”', 38, 'Beef pepperoni, fior di latte, fresh ricotta, Grana Padano.'],
-  ['margherita', 'Upside Down “Margherita”', 33, 'Fior di latte, mozzarella and fresh basil.'],
-  ['vodka', 'Vodka', 35, 'Vodka sauce and mozzarella.'],
-  ['white', 'White', 34, 'Mozzarella, fior di latte and ricotta.'],
-  ['hotonion', '“Hot Onion”', 34, 'The plain pie with onions and Rosi’s Hot Oil.'],
-  ['plainjal', 'Plain Jalapeño', 34, 'The plain pie with jalapeño.'],
-];
+// id, name, price at Sonny's, description, extra: uber = its Uber Eats item, out = sold out, note
+const MENU = {
+  pies: [
+    ['plain', 'Plain', 31, 'Organic tomatoes and mozzarella, topped with Grana Padano and olive oil.', { uber: '7e85834a-1f75-55b3-8db1-4d85beebb304' }],
+    ['pepperoni', 'Pepperoni', 35, 'Organic tomatoes, mozzarella and beef pepperoni, topped with Grana Padano and olive oil.', { uber: 'bebe2429-6a0c-57a1-a7bd-cb5aea4af508' }],
+    ['pepjal', 'Pepperoni Jalapeño', 37, 'Beef pepperoni and jalapeño, topped with Grana Padano and Mike’s Hot Honey.', { uber: 'a5805e9c-e56a-53e9-a77d-e7520a307ef6' }],
+    ['sonnysway', '“Sonny’s Way”', 38, 'Upside down beef pepperoni pie with fior di latte, mozzarella and fresh ricotta.', { uber: 'cb9825ae-f94b-5888-88dc-e503b919aee9' }],
+    ['pepsausage', 'Pepperoni Sausage', 39, 'Beef pepperoni and pork sausage with mozzarella and fresh ricotta.', { uber: 'ba5bb012-46b5-5f05-acd5-8dd3dd383839' }],
+    ['sausagegarlic', 'Sausage Garlic', 36, 'Pork sausage and chopped garlic with organic tomatoes and mozzarella.', { uber: '0802ff27-0d1c-59b5-88e0-b1b37a57cb42' }],
+    ['spinach', 'Spinach Garlic', 34, 'White pie with spinach, garlic, mozzarella, fior di latte and ricotta.', { uber: 'ce96f219-90d3-5bd3-813c-28b06a4a72b0' }],
+    ['margherita', '“Margherita”', 33, 'Upside down pie with fior di latte, mozzarella and fresh basil.', { uber: '0caf0fc9-564f-559c-b5e4-2e69ddc43dc8' }],
+    ['plainjal', 'Plain Jalapeño', 34, 'Organic tomatoes, mozzarella and jalapeño, topped with Grana Padano and olive oil.', { uber: 'ed1506c5-a123-54f6-8493-bdb9ff1e6a37' }],
+    ['hotonion', '“Hot Onion” Plain', 33, 'The plain pie with onions and Rosi’s Hot Oil.', { out: true }],
+    ['vodka', 'Vodka', 35, 'Mozzarella in a smooth vodka sauce.', { out: true }],
+  ],
+  sandwiches: [
+    ['cheesesteak', 'Wagyu Cheesesteak', 24, '100% wagyu cooked in beef tallow, Cooper sharp, fried onions, chopped jalapeños, seeded roll. No modifications.', { uber: 'c7d119a0-f4fc-5821-967e-fbca2fee895a' }],
+    ['caesar', 'Chicken Caesar', 18, 'Thursday to Sunday only.', { days: [4, 5, 6, 0] }],
+    ['buffalo', 'Buffalo Chicken Caesar', 19, 'Thursday to Sunday only.', { days: [4, 5, 6, 0] }],
+  ],
+  drinks: [
+    ['coke', 'Glass Coke', 5, 'The glass bottle.', { uber: 'e7c7ba54-dfd0-5d1f-b8ff-e1db673fdd86' }],
+    ['dietcoke', 'Diet Coke', 4, '', { uber: '20026ebf-3490-5b4a-ad66-5a35d30997be' }],
+    ['soda', 'Italian Soda', 4, 'Aranciata or Mandarino, whichever is in the fridge.', { uber: '247ebe13-36cc-59ea-98a3-491d61704d90' }],
+    ['water', 'Water', 4, '', { uber: 'd4a669f1-9c45-5c0f-a95b-6bb999eb9fe0' }],
+    ['cokecan', 'Coke can', 4, '', { out: true }],
+    ['sprite', 'Sprite', 5, '', { out: true }],
+  ],
+};
+const EXTRAS = [['burrata', 'Burrata', 7], ['honey', 'Mike’s Hot Honey', 2], ['oil', 'Rosi’s Hot Oil', 2]];
+const UBER_MARKUP = 1.14; // every Uber Eats price is the counter price plus 14%
+const TOAST = 'https://www.toasttab.com/local/order/sonnys-7501-w-sunset-blvd';
+const UBER = 'https://www.ubereats.com/store/sonnys/csYynkZoWD2rU0TkS0PRcA';
 
 /* ---------- page content ---------- */
 
-$('pies').innerHTML = PIES.map(([id, n, p, t]) =>
-  `<article><img src="${asset(id + '.webp')}" alt="" loading="lazy" width="1024" height="1024"><h3>${n}<b>$${p}</b></h3><p>${t}</p></article>`).join('');
-$('sand').innerHTML = `<img src="${asset('cheesesteak.webp')}" alt="" loading="lazy">
-  <div><h2>And the sandwiches</h2>
-  <h3>Wagyu Cheesesteak<b>$24</b></h3><p>100% wagyu, Cooper sharp, fried onions, chopped jalapeños, seeded roll. Served as it comes, no changes.</p>
-  <h3>Chicken Caesar<b>Ask for price</b></h3><p>A regular favourite. Check the ordering page or the counter for today.</p></div>`;
+const PLAN = Object.entries(MENU).flatMap(([kind, list]) => list.map(([id, name, price, text, more]) => ({ id, name, price, text, kind, ...more })));
+const item = id => PLAN.find(m => m.id === id);
+const usd = n => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
+const uberPrice = p => Math.round(p * UBER_MARKUP * 100) / 100;
+for (const kind of Object.keys(MENU)) {
+  $(kind).innerHTML = PLAN.filter(m => m.kind === kind && !(m.out && kind === 'drinks')).map(m => `<article${m.out ? ' class="out"' : ''}>
+    <img src="${asset(m.id + '.webp')}" alt="" loading="lazy"><h3>${m.name}<b>${usd(m.price)}</b></h3>${m.text ? `<p>${m.text}</p>` : ''}
+    ${m.out ? '<span class="gone-now">Sold out right now</span>' : `<button class="add" data-add="${m.id}" aria-label="Add ${m.name} to your order">Add to order</button>`}</article>`).join('');
+}
+$('drinksOut').textContent = 'Sold out right now: ' + PLAN.filter(m => m.kind === 'drinks' && m.out).map(m => `${m.name} ${usd(m.price)}`).join(', ') + '.';
+
+/* ---------- the order: built here, paid for on Toast or Uber Eats ---------- */
+
+const KEEP = 'sonnys-order';
+let bag = [], way = 'pickup';
+try { const b = JSON.parse(localStorage.getItem(KEEP)); bag = b.bag.filter(l => item(l.id) && !item(l.id).out && l.n > 0); way = b.way === 'delivery' ? 'delivery' : 'pickup'; } catch { /* first visit, or storage is off */ }
+
+const canGet = m => way === 'pickup' || !!m.uber;
+const extrasOf = l => EXTRAS.filter(x => l.extras.includes(x[0]));
+const lineTotal = l => { // extras are priced on Uber Eats itself, so delivery leaves them out of the sum
+  const m = item(l.id);
+  return way === 'delivery' ? (m.uber ? uberPrice(m.price) * l.n : 0) : (m.price + extrasOf(l).reduce((t, x) => t + x[2], 0)) * l.n;
+};
+const uberLink = m => `${UBER}?mod=quickView&modctx=${encodeURIComponent(encodeURIComponent(JSON.stringify({
+  storeUuid: '72c6329e-4668-583d-ab53-44e44b43d170', sectionUuid: '3a78d4fc-951b-5fc6-9e17-99485da9018b',
+  subsectionUuid: { pies: '9bd3a0db-afce-58c5-afc0-b25a61b9754a', sandwiches: 'eb0f2f4c-c6e0-5bc2-b4b1-75cdbed45d61', drinks: '97c1984e-5a06-539e-9d4a-927e0ab4095c' }[m.kind],
+  itemUuid: m.uber, showSeeDetailsCTA: true })))}&ps=1`;
+
+function drawBag() {
+  const count = bag.reduce((t, l) => t + l.n, 0), total = bag.reduce((t, l) => t + lineTotal(l), 0), delivery = way === 'delivery';
+  try { localStorage.setItem(KEEP, JSON.stringify({ bag, way })); } catch { /* the order still works for this visit */ }
+  $('count').textContent = count || ''; $('openBag').classList.toggle('full', !!count); $('openBag').setAttribute('aria-label', `Your order, ${count} item${count === 1 ? '' : 's'}`);
+  document.querySelectorAll('[name=way]').forEach(r => { r.checked = r.value === way; });
+  $('lines').innerHTML = bag.map((l, k) => {
+    const m = item(l.id), ok = canGet(m);
+    return `<li${ok ? '' : ' class="no"'}><div class="row"><b>${m.name}</b><span>${ok ? '$' + lineTotal(l).toFixed(2) : 'Pickup only'}</span></div>
+      <div class="row"><span class="qty"><button data-k="${k}" data-d="-1" aria-label="One less ${m.name}">−</button><i>${l.n}</i><button data-k="${k}" data-d="1" aria-label="One more ${m.name}">+</button></span>
+      ${delivery && ok ? `<a href="${uberLink(m).replaceAll('&', '&amp;')}" target="_blank" rel="noopener">Open on Uber Eats</a>` : ''}</div>
+      ${m.kind === 'pies' ? `<div class="extras">${EXTRAS.map(([x, n, p]) => `<label><input type="checkbox" data-k="${k}" data-x="${x}"${l.extras.includes(x) ? ' checked' : ''}>${n}${delivery ? '' : ' +$' + p}</label>`).join('')}</div>` : ''}
+      ${m.days && ok ? '<p>Thursday to Sunday only.</p>' : ''}</li>`;
+  }).join('');
+  $('bagBody').hidden = !count; $('empty').hidden = !!count;
+  $('total').textContent = '$' + total.toFixed(2);
+  $('bagNote').textContent = delivery
+    ? 'Uber Eats prices, before its fees, tax and tip. Tap “Open on Uber Eats” beside each item to add it to your cart there, then pay there. Choose any extras on Uber Eats.'
+    : 'Before tax and tip. You pick the same items and pay on Sonny’s Toast page. Your list stays here while you do.';
+  $('finish').textContent = delivery ? 'Go to Uber Eats' : 'Go to Toast to pay';
+  $('finish').href = delivery ? UBER : TOAST;
+}
+function add(id) {
+  const same = bag.find(l => l.id === id && !l.extras.length);
+  if (same) same.n++; else bag.push({ id, n: 1, extras: [] });
+  drawBag();
+  $('said').textContent = `${item(id).name} added to your order`;
+  $('openBag').animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], calm ? 0 : 300);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-add]'); if (!b) return;
+  add(b.dataset.add);
+  if (b.dataset.was) return;
+  b.dataset.was = b.textContent; b.textContent = 'Added';
+  setTimeout(() => { b.textContent = b.dataset.was; delete b.dataset.was; }, 1100);
+});
+$('lines').addEventListener('click', e => {
+  const b = e.target.closest('[data-d]'); if (!b) return;
+  const { k, d } = b.dataset;
+  bag[k].n += +d; if (bag[k].n < 1) bag.splice(k, 1);
+  drawBag();
+  ($('lines').querySelector(`[data-k="${k}"][data-d="${d}"]`) || $('closeBag')).focus();
+});
+$('lines').addEventListener('change', e => {
+  const { k, x } = e.target.dataset, l = bag[k];
+  l.extras = l.extras.includes(x) ? l.extras.filter(y => y !== x) : [...l.extras, x];
+  drawBag(); $('lines').querySelector(`[data-k="${k}"][data-x="${x}"]`).focus();
+});
+document.querySelectorAll('[name=way]').forEach(r => { r.onchange = () => { way = r.value; drawBag(); }; });
+document.querySelectorAll('[data-bag]').forEach(b => { b.onclick = () => $('bag').showModal(); });
+$('closeBag').onclick = () => $('bag').close();
+$('bag').addEventListener('click', e => { if (e.target === $('bag') || e.target.closest('[data-shut]')) $('bag').close(); });
+drawBag();
 
 { // opening hours, always judged in Los Angeles time
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -79,7 +175,7 @@ function setMood(i) {
   tintTop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: calm ? 0 : 900, easing: 'ease-out' });
   root.setProperty('--dish-ink', d.ink);
   root.setProperty('--dish-bg', d.bg);
-  $('dName').textContent = d.name; $('dText').textContent = d.text; $('dPrice').textContent = '$' + d.price;
+  $('dName').textContent = d.name; $('dText').textContent = d.text; $('dPrice').textContent = '$' + d.price; $('dAdd').dataset.add = d.id;
   document.querySelectorAll('#dots button').forEach((b, k) => b.setAttribute('aria-current', k === i));
   if (touched) { setHeadline(d.name); $('table').classList.add('touched'); $('hint')?.classList.add('gone'); }
   stage?.mood(d);

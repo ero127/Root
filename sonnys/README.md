@@ -6,12 +6,14 @@ The home page is a real 3D dining table (Three.js) that turns with drag, touch, 
 - `index.html`, `style.css`, `main.js`, `assets/`: the version to put on a web host.
   To preview it locally: `python3 -m http.server` in this folder, then open http://localhost:8000
 
-**Change dishes, prices or colours:** top of `main.js` (`DISHES` is the table, `PIES` is the menu). Sandwich text sits just below. Then run `python3 tools/build_standalone.py`.
+**Change dishes, prices or colours:** top of `main.js`. `DISHES` is the table, `MENU` is every pie, sandwich and drink, `EXTRAS` is the pie add-ons. Put `out: true` on anything sold out. Then run `python3 tools/build_standalone.py`.
+
+**Ordering:** visitors build an order on the page, then finish and pay on Sonny's own Toast page (pickup) or Uber Eats (delivery, with a link to each item). Neither service accepts a pre-filled cart from another website, so items are picked again there. Taking payment on this site needs Sonny's own Toast, Square or Stripe account.
 
 **Replace a food picture:** `tools/prepare_assets.py <folder>` turns a top-down pie photo with a transparent background (`pepperoni.png`, `vodka.png`, ...) into web assets. The folder also needs `table.png`, `bg.jpg` and `logo.png`.
 
 ## Where things came from
 - Logo: Sonny's own artwork on their Apple Maps listing.
 - Food, table, room and ingredients: generated with Higgsfield from Sonny's menu descriptions. They are not photos of Sonny's actual food.
-- Menu and prices: Toast listing as shown in web search, December 2026. Hours and rating: Apple Maps.
+- Menu and prices: sonnyslosangeles.com/menu as shown in web search, cross-checked against the live Uber/Postmates listing (every item is exactly 14% more there), December 2026. Extras and the Vodka price: Toast listing. Hours and rating: Apple Maps.
 - Fonts: Grenze Gotisch and Archivo (SIL Open Font License). Three.js: MIT.

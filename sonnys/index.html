@@ -23,7 +23,7 @@
   <nav aria-label="Main">
     <a href="#menu">Menu</a><a href="#story">Our story</a><a href="#visit">Visit</a>
   </nav>
-  <a class="btn" href="https://www.toasttab.com/local/order/sonnys-7501-w-sunset-blvd">Order online</a>
+  <button class="btn" id="openBag" data-bag>Your order <span id="count"></span></button>
 </header>
 
 <main>
@@ -40,7 +40,7 @@
   </div>
   <div class="buy">
     <p id="dPrice"></p>
-    <a class="btn" href="https://www.toasttab.com/local/order/sonnys-7501-w-sunset-blvd">Order this</a>
+    <button class="btn" id="dAdd" data-add="pepperoni">Add to order</button>
   </div>
   <div class="turn">
     <button id="prev" aria-label="Previous dish"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
@@ -54,11 +54,16 @@
 <section id="menu">
   <div class="head">
     <h2>Pies only, no slices</h2>
-    <p>Every pie is 18 inches, baked well done, and finished with Grana Padano and basil.</p>
+    <p>Every pie is 18 inches and baked well done. Add burrata for $7, or Mike’s Hot Honey or Rosi’s Hot Oil for $2 each.</p>
   </div>
-  <div id="pies"></div>
-  <div class="sand" id="sand"></div>
-  <p class="note">Prices come from Sonny's Toast listing, December 2026. The online ordering page has today's price and what's still available.</p>
+  <div id="pies" class="grid"></div>
+  <div class="sand"><h2>Sandwiches</h2><div id="sandwiches" class="grid"></div></div>
+  <div class="cold"><h2>Sodas and water</h2><div id="drinks" class="grid"></div><p id="drinksOut"></p></div>
+  <div class="ways">
+    <h2>Pick it up or have it delivered</h2>
+    <p><button class="btn" data-bag>See your order</button><a class="btn line" href="https://www.toasttab.com/local/order/sonnys-7501-w-sunset-blvd" target="_blank" rel="noopener">Pickup on Toast</a><a class="btn line" href="https://www.ubereats.com/store/sonnys/csYynkZoWD2rU0TkS0PRcA" target="_blank" rel="noopener">Delivery on Uber Eats</a></p>
+    <p class="small">Menu prices checked December 2026. Uber Eats charges 14% more per item. Toast and Uber Eats show what's available today.</p>
+  </div>
 </section>
 
 <section id="story">
@@ -79,10 +84,10 @@
 <section id="social">
   <h2>See it come out of the oven</h2>
   <div>
-    <a href="https://www.tiktok.com/@sonnyslosangeles">
+    <a href="https://www.tiktok.com/@sonnyslosangeles" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 2h-3.4v13.4a2.9 2.9 0 1 1-2.9-2.9c.3 0 .6 0 .9.1V9.1a6.4 6.4 0 1 0 5.4 6.3V8.6A7.7 7.7 0 0 0 21 10V6.600a4.500 4.500 0 0 1-4.500-4.600Z"/></svg>
       <b>TikTok</b><span>@sonnyslosangeles</span></a>
-    <a href="https://www.instagram.com/sonnys__la/">
+    <a href="https://www.instagram.com/sonnys__la/" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7Zm5 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm5.300-3.600a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 0-2.600Z"/></svg>
       <b>Instagram</b><span>@sonnys__la</span></a>
   </div>
@@ -104,9 +109,9 @@
   <div>
     <h3>Takeout and delivery</h3>
     <ul>
-      <li><a href="https://www.toasttab.com/local/order/sonnys-7501-w-sunset-blvd">Order pickup on Toast</a></li>
-      <li><a href="https://www.ubereats.com/store/sonnys/csYynkZoWD2rU0TkS0PRcA">Uber Eats</a></li>
-      <li><a href="https://postmates.com/store/sonnys/csYynkZoWD2rU0TkS0PRcA">Postmates</a></li>
+      <li><a href="https://www.toasttab.com/local/order/sonnys-7501-w-sunset-blvd" target="_blank" rel="noopener">Order pickup on Toast</a></li>
+      <li><a href="https://www.ubereats.com/store/sonnys/csYynkZoWD2rU0TkS0PRcA" target="_blank" rel="noopener">Uber Eats</a></li>
+      <li><a href="https://postmates.com/store/sonnys/csYynkZoWD2rU0TkS0PRcA" target="_blank" rel="noopener">Postmates</a></li>
     </ul>
     <p class="small">Validated parking. Apple Pay and contactless accepted.</p>
   </div>
@@ -116,8 +121,24 @@
 <footer>
   <img src="assets/logo.png" alt="Sonny's" loading="lazy" width="920" height="230">
   <p>7501 W Sunset Blvd, Los Angeles, CA 90046</p>
-  <nav aria-label="Footer"><a href="#menu">Menu</a><a href="#story">Our story</a><a href="#visit">Visit</a><a href="https://www.instagram.com/sonnys__la/">Instagram</a><a href="https://www.tiktok.com/@sonnyslosangeles">TikTok</a></nav>
+  <nav aria-label="Footer"><a href="#menu">Menu</a><a href="#story">Our story</a><a href="#visit">Visit</a><a href="https://www.instagram.com/sonnys__la/" target="_blank" rel="noopener">Instagram</a><a href="https://www.tiktok.com/@sonnyslosangeles" target="_blank" rel="noopener">TikTok</a></nav>
 </footer>
+
+<p id="said" class="sr" role="status"></p>
+<dialog id="bag" aria-labelledby="bagTitle">
+  <div class="row"><h2 id="bagTitle">Your order</h2><button id="closeBag" aria-label="Close your order"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
+  <div id="empty"><p>Nothing here yet.</p><a class="btn" href="#menu" data-shut>See the menu</a></div>
+  <div id="bagBody">
+    <fieldset><legend class="sr">How do you want it?</legend>
+      <label><input type="radio" name="way" value="pickup"><span>Pickup<small>on Toast</small></span></label>
+      <label><input type="radio" name="way" value="delivery"><span>Delivery<small>on Uber Eats</small></span></label>
+    </fieldset>
+    <ul id="lines"></ul>
+    <div class="row sum"><b>Subtotal</b><b id="total"></b></div>
+    <a class="btn" id="finish" target="_blank" rel="noopener"></a>
+    <p id="bagNote"></p>
+  </div>
+</dialog>
 
 <script type="module" src="main.js"></script>
 </body>

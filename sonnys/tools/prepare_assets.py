@@ -5,7 +5,7 @@ import sys, os
 import numpy as np
 from PIL import Image, ImageFilter
 RAW = sys.argv[1]; OUT = os.path.join(os.path.dirname(__file__), '..', 'assets')
-PIES = 'pepperoni sonnysway vodka white hotonion plain pepjal margherita plainjal'.split()
+PIES = 'pepperoni sonnysway vodka spinach hotonion plain pepjal margherita plainjal pepsausage sausagegarlic'.split()
 
 def solid(im, thr=128):
     return Image.fromarray((np.array(im.getchannel('A')) > thr).astype('uint8') * 255).getbbox()
@@ -24,9 +24,18 @@ for n in PIES:
     im = load(p); im = im.crop(solid(im))
     save(im.resize((1024, 1024), Image.LANCZOS), n); print(n, im.size)
 
-if os.path.exists(f'{RAW}/cheesesteak.png'):
-    im = load(f'{RAW}/cheesesteak.png'); im = im.crop(solid(im))
-    im.thumbnail((1200, 1200), Image.LANCZOS); save(im, 'cheesesteak'); print('cheesesteak', im.size)
+for n in 'cheesesteak caesar buffalo'.split():
+    if not os.path.exists(f'{RAW}/{n}.png'): print('missing', n); continue
+    im = load(f'{RAW}/{n}.png'); im = im.crop(solid(im))
+    im.thumbnail((1200, 1200), Image.LANCZOS); save(im, n); print(n, im.size)
+
+# drinks sheet: one row of separate drinks, cut apart at the empty columns between them
+if os.path.exists(f'{RAW}/drinks.png'):
+    im = load(f'{RAW}/drinks.png'); on = (np.array(im.getchannel('A')) > 90).sum(0) > 6
+    e = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0])); runs = [r for r in zip(e[::2], e[1::2]) if r[1] - r[0] > 40]
+    names = 'coke dietcoke soda water'.split(); assert len(runs) == len(names), runs
+    for n, (x, y) in zip(names, runs):
+        t = im.crop((max(0, x - 2), 0, y + 2, im.height)); t = t.crop(solid(t, 90)); t.thumbnail((700, 760), Image.LANCZOS); save(t, n); print(n, t.size)
 
 t = Image.open(f'{RAW}/table.png').convert('RGB'); w = t.width; c = int(w * .022)
 save(t.crop((c, c, w - c, w - c)).resize((2048, 2048), Image.LANCZOS), 'table', 84)
